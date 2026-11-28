@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs"
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import test from "node:test"
@@ -86,6 +86,28 @@ test("the end-of-options marker preserves literal option-looking arguments", () 
     }
     assert.deepEqual(invoke(entry, [...list, "--", "--json"], temp), ordinary)
     assert.deepEqual(invoke(entry, [...list, "--help", "--", "literal"], temp), invoke(entry, ["help"], temp))
+  } finally {
+    rmSync(temp, { recursive: true, force: true })
+  }
+})
+
+test("exact --version reads the shipped manifest without application modules or cwd configuration", () => {
+  const temp = mkdtempSync(path.join(tmpdir(), "neura-version-"))
+  try {
+    const packaged = path.join(temp, "package")
+    const cwd = path.join(temp, "cwd")
+    mkdirSync(path.join(packaged, "src"), { recursive: true })
+    mkdirSync(cwd)
+    writeFileSync(path.join(packaged, "package.json"), '{"version":"13.2.1-fixture"}')
+    writeFileSync(path.join(cwd, "package.json"), '{"version":"99.0.0-unrelated"}')
+    const entry = path.join(packaged, "src/cli.ts")
+    copyFileSync(path.join(root, "src/cli.ts"), entry)
+    assert.deepEqual(invoke(entry, ["--version"], cwd),
+      { status: 0, stdout: "13.2.1-fixture\n", stderr: "" })
+    const extra = invoke(path.join(root, "src/cli.ts"), ["--version", "extra"], cwd)
+    assert.equal(extra.status, 1)
+    assert.equal(extra.stdout, "")
+    assert.match(extra.stderr, /usage:/)
   } finally {
     rmSync(temp, { recursive: true, force: true })
   }

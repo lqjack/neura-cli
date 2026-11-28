@@ -87,7 +87,7 @@ neura connector list | connector status | connector import
 neura task action <taskId> slack.post_summary --connector slack
 ```
 
-Full help: `neura --help`
+Full help: `neura --help`. Installed package version: `neura --version`.
 
 ## Architecture
 
