@@ -17,7 +17,13 @@ integrities in `bun.lock` (for 0.1.2, dotenv 16.6.1 and yaml 2.9.0):
 bash scripts/verify-gateway-migration-package.sh --smoke /path/to/dotenv.tgz /path/to/yaml.tgz
 ```
 
-The smoke test installs the newly packed tarball with those dependencies into
+Before packing or installation, the smoke mode copies the supplied tarballs
+into private temporary storage and verifies their SHA-512s against the direct
+dependency pins in `package-lock.json`, which match `bun.lock` for 0.1.2.
+Each locked direct dependency needs exactly one matching archive; filenames and
+argument order do not identify packages. The npm cache does not replace the
+explicit archive arguments. Pack-only mode does not need dependency archives.
+The smoke test installs the newly packed tarball with the verified copies into
 a temporary prefix, with the registry offline and lifecycle scripts disabled.
 It then runs the installed `neura help` and a local `neura connector list
 --plugin package-smoke --json` against a synthetic YAML catalog. The catalog

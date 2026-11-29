@@ -21,6 +21,10 @@ repo="$(cd -- "$(dirname -- "$0")/.." && pwd)"
 scratch="$(mktemp -d)"
 trap 'rm -rf -- "$scratch"' EXIT
 mkdir "$scratch/one" "$scratch/two" "$scratch/cache"
+if [ "$smoke" = true ]; then
+  node "$repo/scripts/stage-locked-cli-deps.mjs" "$repo" "$scratch/dependencies" "${dependency_archives[@]}"
+  dependency_archives=("$scratch/dependencies/"*.tgz)
+fi
 cd "$repo"
 name="$(node -p 'require("./package.json").name')"
 test "$name" = '@neuradesk/cli'
