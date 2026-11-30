@@ -26,7 +26,14 @@ python3 benchmark.py \
   --packaged /absolute/path/to/unpacked-local-cli --n 60
 ```
 
-The harness verifies the **same 3,251 stdout bytes**, then measures fresh
+The harness requires every run to match the **3,251 stdout bytes in
+`src/help.txt`**, not just the wrapper output, and reports that snapshot's
+SHA-256. Use a Bun executable discoverable as `bun` in its own directory:
+the clean wrapper PATH must resolve to the same file passed with `--bun`.
+Run `python3 -m unittest -v test_benchmark.py` on POSIX to check these guardrails
+with offline stand-ins (no timing assertions).
+
+The harness then measures fresh
 processes, seeded interleaving, temporary HOME/CWD, five warm-up runs per
 case and 60 timed runs per case. Debian 13 x86_64, Node 24.22.3, Bun 1.3.5,
 Rust 1.85.1, warm filesystem/runtime caches:
