@@ -71,3 +71,40 @@ describe("tracking after send acknowledgement", () => {
     })
   }
 })
+
+describe("tracking deadline after acknowledgement", () => {
+  const taskId = "fixture/deadline"
+  for (const lateResult of [true, false]) {
+    test(lateResult ? "does not accept a completed result after the deadline" :
+      "does not sleep through a long interval after the deadline", async () => {
+      const calls: string[] = []
+      const server = Bun.serve({
+        hostname: "127.0.0.1",
+        port: 0,
+        async fetch(request) {
+          const path = new URL(request.url).pathname
+          calls.push(`${request.method} ${path}`)
+          if (request.method === "POST" && path === "/api/cli/send") {
+            return Response.json({ taskId, status: "queued" }, { status: 202 })
+          }
+          if (request.method === "GET" && path === "/api/cli/tasks/fixture%2Fdeadline") {
+            if (lateResult) await Bun.sleep(1_250)
+            return Response.json({ taskId, status: lateResult ? "completed" : "queued", done: lateResult })
+          }
+          return new Response(null, { status: 404 })
+        },
+      })
+      try {
+        const started = performance.now()
+        const tracked = runSendMessage("fixture", {
+          serverUrl: server.url.origin, timeoutMs: 350, pollMs: 1_500,
+        })
+        await expect(tracked).rejects.toThrow("task fixture/deadline timed out after 350ms")
+        expect(performance.now() - started).toBeLessThan(1_000)
+        expect(calls).toEqual(["POST /api/cli/send", "GET /api/cli/tasks/fixture%2Fdeadline"])
+      } finally {
+        server.stop(true)
+      }
+    })
+  }
+})

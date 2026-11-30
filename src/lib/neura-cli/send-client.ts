@@ -151,10 +151,11 @@ export async function sendMessage(
 
 export async function pollCliTask(
   taskId: string,
-  opts: { serverUrl?: string } = {},
+  opts: { serverUrl?: string; signal?: AbortSignal } = {},
 ): Promise<CliTaskPollResult> {
   const r = await deskFetch<CliTaskPollResult>(`/api/cli/tasks/${encodeURIComponent(taskId)}`, {
     serverUrl: opts.serverUrl,
+    signal: opts.signal,
   })
   if (!r.ok || !r.data) {
     throw new Error(r.error ?? `poll failed HTTP ${r.status}`)
@@ -198,24 +199,36 @@ export async function runSendMessage(
 ): Promise<{ submit: CliSendResult; result: CliTaskPollResult }> {
   const submit = await sendMessage(message, opts)
   const pollMs = opts.pollMs ?? 2000
-  const deadline = Date.now() + (opts.timeoutMs ?? 600_000)
+  const timeoutMs = opts.timeoutMs ?? 600_000
+  const deadline = performance.now() + timeoutMs
 
-  while (Date.now() < deadline) {
+  for (;;) {
+    const remaining = deadline - performance.now()
+    if (!(remaining > 0)) break
     let snap: CliTaskPollResult
     try {
-      snap = await pollCliTask(submit.taskId, opts)
+      snap = await pollCliTask(submit.taskId, {
+        ...opts,
+        // Preserve the shorter per-read timeout used by deskFetch.
+        signal: AbortSignal.timeout(Math.min(120_000, Math.ceil(remaining))),
+      })
     } catch (cause) {
+      if (performance.now() >= deadline) break
       throw new CliTaskTrackingError(submit.taskId, cause)
     }
+    if (performance.now() >= deadline) break
     opts.onStatus?.(snap)
     if (snap.done) return { submit, result: snap }
     if (snap.status === "pending_review" || snap.status === "awaiting_approval") {
       return { submit, result: snap }
     }
-    await new Promise((r) => setTimeout(r, pollMs))
+    const waitBudget = deadline - performance.now()
+    const delay = Math.min(pollMs, waitBudget)
+    if (delay > 0) await new Promise((r) => setTimeout(r, Math.ceil(delay)))
+    if (waitBudget <= pollMs) break
   }
 
-  throw new Error(`task ${submit.taskId} timed out after ${opts.timeoutMs ?? 600_000}ms`)
+  throw new Error(`task ${submit.taskId} timed out after ${timeoutMs}ms`)
 }
 
 export function formatTaskResult(result: CliTaskPollResult): string {
