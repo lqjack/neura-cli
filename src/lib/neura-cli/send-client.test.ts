@@ -108,3 +108,53 @@ describe("tracking deadline after acknowledgement", () => {
     })
   }
 })
+
+describe("completion flag in a successful poll response", () => {
+  const taskId = "fixture/completion"
+  for (const malformed of [true, false]) {
+    test(malformed ? "does not treat a string false as completion" :
+      "keeps polling a boolean false until a boolean true arrives", async () => {
+      const calls: string[] = []
+      const updates: boolean[] = []
+      let reads = 0
+      const server = Bun.serve({
+        hostname: "127.0.0.1",
+        port: 0,
+        fetch(request) {
+          const path = new URL(request.url).pathname
+          calls.push(`${request.method} ${path}`)
+          if (request.method === "POST" && path === "/api/cli/send") {
+            return Response.json({ taskId, status: "queued" }, { status: 202 })
+          }
+          if (request.method === "GET" && path === "/api/cli/tasks/fixture%2Fcompletion") {
+            const done = ++reads === 2
+            return Response.json({ taskId, status: done ? "completed" : "running", done: malformed ? "false" : done })
+          }
+          return new Response(null, { status: 404 })
+        },
+      })
+      try {
+        const tracking = runSendMessage("fixture", {
+          serverUrl: server.url.origin,
+          timeoutMs: 2_000,
+          pollMs: 5,
+          onStatus: snap => updates.push(snap.done),
+        })
+        if (malformed) {
+          await expect(tracking).rejects.toMatchObject({
+            name: "CliTaskTrackingError", taskId,
+            cause: expect.objectContaining({ message: "Invalid poll response: expected boolean done flag" }),
+          })
+          expect(updates).toEqual([])
+        } else {
+          await expect(tracking).resolves.toMatchObject({ result: { done: true } })
+          expect(updates).toEqual([false, true])
+        }
+        const get = "GET /api/cli/tasks/fixture%2Fcompletion"
+        expect(calls).toEqual(malformed ? ["POST /api/cli/send", get] : ["POST /api/cli/send", get, get])
+      } finally {
+        server.stop(true)
+      }
+    })
+  }
+})
