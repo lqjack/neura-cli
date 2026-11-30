@@ -75,3 +75,19 @@ test("propagates child SIGINT without disguising it as missing Bun", posix, () =
   assert.equal(out.stdout, "")
   assert.equal(out.stderr, "")
 })
+
+test("diagnoses an inaccessible fallback when Bun is absent", posix, () => {
+  const out = run({ bunx: ["echo must-not-run; exit 99", 0o644] })
+  assert.equal(out.status, 1)
+  assert.equal(out.signal, null)
+  assert.equal(out.stdout, "")
+  assert.equal(out.stderr, "Could not start bunx (EACCES).\n")
+})
+
+test("propagates SIGINT from the fallback when Bun is absent", posix, () => {
+  const out = run({ bunx: ['kill -s INT "$$"'] })
+  assert.equal(out.status, null)
+  assert.equal(out.signal, "SIGINT")
+  assert.equal(out.stdout, "")
+  assert.equal(out.stderr, "")
+})
