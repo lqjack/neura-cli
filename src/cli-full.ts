@@ -676,10 +676,21 @@ async function cmdRepo(sub: string | undefined, positional: string[], flags: Par
   process.exit(1)
 }
 
+function sendTimingMs(flags: Parsed["flags"], key: "timeout" | "poll", defaultSeconds: number): number {
+  const value = flags[key]
+  if (value === undefined) return defaultSeconds * 1000
+  const milliseconds = typeof value === "string" && value.trim() ? Number(value) * 1000 : NaN
+  if (!Number.isFinite(milliseconds) || milliseconds < 0) {
+    console.error(`invalid --${key}: expected non-negative finite seconds`)
+    process.exit(1)
+  }
+  return milliseconds
+}
+
 async function cmdSend(message: string, flags: Parsed["flags"]) {
+  const timeoutMs = sendTimingMs(flags, "timeout", 600)
+  const pollMs = sendTimingMs(flags, "poll", 2)
   const serverUrl = resolveNeuraServerUrl(str(flags, "server"))
-  const timeoutMs = num(flags, "timeout", 600) * 1000
-  const pollMs = num(flags, "poll", 2) * 1000
   const json = flag(flags, "json")
   const metricActuals: Record<string, number> = {}
   for (const [k, v] of Object.entries(flags)) {
