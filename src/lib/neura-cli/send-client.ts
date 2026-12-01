@@ -163,6 +163,12 @@ export async function pollCliTask(
   if (typeof r.data.done !== "boolean") {
     throw new Error("Invalid poll response: expected boolean done flag")
   }
+  if (typeof r.data.taskId !== "string" || !r.data.taskId.trim()) {
+    throw new Error("Invalid poll response: expected nonempty task ID")
+  }
+  if (r.data.taskId !== taskId) {
+    throw new Error("Invalid poll response: task ID does not match the acknowledged task")
+  }
   return r.data
 }
 

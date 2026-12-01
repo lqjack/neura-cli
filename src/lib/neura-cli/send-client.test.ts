@@ -158,3 +158,57 @@ describe("completion flag in a successful poll response", () => {
     })
   }
 })
+
+describe("task ID in a successful poll response", () => {
+  const taskId = "fixture/slash-id"
+  const cases = [
+    { scenario: "matching slash ID", readId: taskId, error: null },
+    { scenario: "missing ID", readId: undefined, error: "expected nonempty task ID" },
+    { scenario: "malformed ID", readId: 17, error: "expected nonempty task ID" },
+    { scenario: "blank ID", readId: " ", error: "expected nonempty task ID" },
+    { scenario: "different ID", readId: "fixture/other", error: "task ID does not match the acknowledged task" },
+  ] as const
+  for (const { scenario, readId, error } of cases) {
+    test(scenario, async () => {
+      const calls: string[] = []
+      const updates: string[] = []
+      const server = Bun.serve({
+        hostname: "127.0.0.1",
+        port: 0,
+        fetch(request) {
+          const path = new URL(request.url).pathname
+          calls.push(`${request.method} ${path}`)
+          if (request.method === "POST" && path === "/api/cli/send") {
+            return Response.json({ taskId, status: "queued" }, { status: 202 })
+          }
+          if (request.method === "GET" && path === "/api/cli/tasks/fixture%2Fslash-id") {
+            return Response.json({ taskId: readId, status: "completed", done: true })
+          }
+          return new Response(null, { status: 404 })
+        },
+      })
+      try {
+        const tracking = runSendMessage("fixture", {
+          serverUrl: server.url.origin, timeoutMs: 2_000,
+          onStatus: snap => updates.push(snap.taskId),
+        })
+        if (error) {
+          await expect(tracking).rejects.toMatchObject({
+            name: "CliTaskTrackingError", taskId,
+            cause: expect.objectContaining({ message: `Invalid poll response: ${error}` }),
+          })
+          expect(updates).toEqual([])
+        } else {
+          await expect(tracking).resolves.toEqual({
+            submit: { taskId, status: "queued" },
+            result: { taskId, status: "completed", done: true },
+          })
+          expect(updates).toEqual([taskId])
+        }
+        expect(calls).toEqual(["POST /api/cli/send", "GET /api/cli/tasks/fixture%2Fslash-id"])
+      } finally {
+        server.stop(true)
+      }
+    })
+  }
+})
