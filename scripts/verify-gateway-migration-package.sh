@@ -18,6 +18,20 @@ elif [ "$#" -ne 0 ]; then
   exit 2
 fi
 repo="$(cd -- "$(dirname -- "$0")/.." && pwd)"
+# Check the release identity even in pack-only mode, before any packaging.
+node - "$repo" <<'JS'
+const { join } = require('node:path');
+const root = process.argv[2];
+const source = require(join(root, 'package.json'));
+const lock = require(join(root, 'package-lock.json'));
+const rootLock = lock.packages?.[''];
+if (!rootLock || !['name', 'version'].every(key =>
+  typeof source[key] === 'string' && source[key] &&
+  source[key] === lock[key] && source[key] === rootLock[key])) {
+  console.error('npm lock root identity does not match package.json');
+  process.exitCode = 2;
+}
+JS
 scratch="$(mktemp -d)"
 trap 'rm -rf -- "$scratch"' EXIT
 mkdir "$scratch/one" "$scratch/two" "$scratch/cache"
@@ -38,6 +52,10 @@ node - "$scratch/one/result.json" "$scratch/one/$filename" <<'JS'
 const [manifest, archive] = process.argv.slice(2);
 const fs = require('node:fs'), crypto = require('node:crypto');
 const [p] = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+const source = require('./package.json');
+if (p.name !== source.name || p.version !== source.version) {
+  throw Error('npm pack identity does not match package.json');
+}
 for (const path of ['package.json','.env.example','CONTRIBUTING.md','bin/neura.js','tsconfig.json','src/cli.ts','src/lib/neura-cli/send-client.ts']) {
   if (!p.files.some(file => file.path === path)) throw Error('missing package entry: ' + path);
 }

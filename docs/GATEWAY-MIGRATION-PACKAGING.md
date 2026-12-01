@@ -6,6 +6,12 @@ Refs lqjack/neura-os#1220. From the independent checkout on Node 24/npm 11:
 bash scripts/verify-gateway-migration-package.sh
 ```
 
+Both modes first require the name and version in `package.json` to match the
+top-level and root package entries of `package-lock.json`. The pack receipt
+also checks the name and version reported by npm against the source manifest.
+Run `node --test tests/packaging-root-identity.test.mjs` for isolated negative
+controls before invoking npm.
+
 The local check uses npm pack twice, in offline mode with lifecycle scripts
 disabled and an isolated cache. It requires byte-identical archives and
 checks the archive contains the CLI entry paths and the README-linked public
