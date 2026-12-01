@@ -36,6 +36,10 @@ try {
   if (!names.length || archives.length !== names.length) {
     throw Error('Provide one locally verified tarball per direct dependency');
   }
+  const npmDependencies = packages?.['']?.dependencies;
+  if (!isRecord(npmDependencies) || Object.keys(npmDependencies).some(name => !Object.hasOwn(dependencies, name))) {
+    throw Error('npm lock declares unexpected direct dependencies');
+  }
   const bunLock = await readBunLock();
   const bunDependencies = bunLock.workspaces[''].dependencies;
   if (Object.keys(bunDependencies).some(name => !Object.hasOwn(dependencies, name))) {
@@ -45,7 +49,8 @@ try {
     const npmEntry = packages[`node_modules/${name}`];
     const locked = npmEntry?.integrity;
     if (
-      dependencies[name] !== packages['']?.dependencies?.[name] ||
+      !Object.hasOwn(npmDependencies, name) ||
+      dependencies[name] !== npmDependencies[name] ||
       !/^sha512-[A-Za-z0-9+/]{86}==$/.test(locked ?? '') ||
       expected.has(locked)
     ) {

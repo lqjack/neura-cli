@@ -110,3 +110,24 @@ test('rejects unsupported or malformed Bun lockfiles before staging', t => {
     assert.equal(existsSync(stage), false);
   }
 });
+
+test('rejects extra npm root direct members before staging any bytes', t => {
+  const { a, b, stage, lock, updateLock, verify } = setup(t);
+  lock.packages[''].dependencies.extra = '^1.0.0';
+  lock.packages['node_modules/extra'] = { version: '1.0.0', integrity: pin('extra fixture') };
+  updateLock();
+  const result = verify(a, b);
+  assert.equal(result.status, 2, result.stderr);
+  assert.match(result.stderr, /npm lock declares unexpected direct dependencies/);
+  assert.equal(existsSync(stage), false);
+});
+
+test('does not treat a non-root npm package entry as a direct dependency', t => {
+  const { a, b, stage, lock, updateLock, verify } = setup(t);
+  lock.packages['node_modules/extra'] = { version: '1.0.0', integrity: pin('extra fixture') };
+  updateLock();
+  const result = verify(a, b);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(readFileSync(join(stage, 'dependency-0.tgz'), 'utf8'), 'fixture one');
+  assert.equal(readFileSync(join(stage, 'dependency-1.tgz'), 'utf8'), 'fixture two');
+});
