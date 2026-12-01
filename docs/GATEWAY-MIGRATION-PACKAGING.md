@@ -10,19 +10,25 @@ The local check uses npm pack twice, in offline mode with lifecycle scripts
 disabled and an isolated cache. It requires byte-identical archives and
 checks the archive contains the CLI entry paths and the README-linked public
 `.env.example` and `CONTRIBUTING.md` files. For a stronger gate, put Bun
-on `PATH` and supply trusted local dependency tarballs matching the pins and
+on `PATH` (Bun 1.3.5 validated for the JSONC-based smoke gate) and supply
+trusted local dependency tarballs matching the pins and
 integrities in `bun.lock` (for 0.1.2, dotenv 16.6.1 and yaml 2.9.0):
 
 ```sh
 bash scripts/verify-gateway-migration-package.sh --smoke /path/to/dotenv.tgz /path/to/yaml.tgz
 ```
 
-Before packing or installation, the smoke mode copies the supplied tarballs
-into private temporary storage and verifies their SHA-512s against the direct
-dependency pins in `package-lock.json`, which match `bun.lock` for 0.1.2.
+Before packing or installation, smoke mode compares direct dependency ranges
+with `package.json`, and checks resolved versions and SHA-512 integrities agree
+across `package-lock.json` and `bun.lock`. Bun reads the latter as JSONC; a
+missing, malformed, or unsupported Bun lock stops the check. Only then does
+smoke mode copy the supplied tarballs into private temporary storage and
+verify their SHA-512s against those agreed pins.
 Each locked direct dependency needs exactly one matching archive; filenames and
 argument order do not identify packages. The npm cache does not replace the
-explicit archive arguments. Pack-only mode does not need dependency archives.
+explicit archive arguments. Pack-only mode does not need Bun or dependency
+archives. To replay the lock checks without packing or installing, run
+`node --test tests/packaging-dependency-inputs.test.mjs` with Bun on `PATH`.
 The smoke test installs the newly packed tarball with the verified copies into
 a temporary prefix, with the registry offline and lifecycle scripts disabled.
 It then runs the installed `neura help` and a local `neura connector list

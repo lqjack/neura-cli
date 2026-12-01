@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 
 const fixture = fileURLToPath(new URL('../scripts/stage-locked-cli-deps.mjs', import.meta.url));
+const bun = process.env.BUN_BIN || 'bun';
 const pin = text => 'sha512-' + createHash('sha512').update(text).digest('base64');
 const setup = t => {
   const root = mkdtempSync(join(tmpdir(), 'cli-input-pins-'));
@@ -16,9 +17,20 @@ const setup = t => {
   writeFileSync(join(root, 'package.json'), JSON.stringify({ dependencies }));
   const lock = { packages: {
     '': { dependencies },
-    'node_modules/dotenv': { integrity: pin('fixture one') },
-    'node_modules/yaml': { integrity: pin('fixture two') },
+    'node_modules/dotenv': { version: '16.6.1', integrity: pin('fixture one') },
+    'node_modules/yaml': { version: '2.9.0', integrity: pin('fixture two') },
   } };
+  const bunLock = {
+    lockfileVersion: 1, configVersion: 1,
+    workspaces: { '': { dependencies: { ...dependencies } } },
+    packages: {
+      yaml: ['yaml@2.9.0', '', {}, pin('fixture two')],
+      dotenv: ['dotenv@16.6.1', '', {}, pin('fixture one')],
+    },
+  };
+  const updateBunLock = () => writeFileSync(join(root, 'bun.lock'),
+    '// Local synthetic lock fixture\n' + JSON.stringify(bunLock).replace(/}$/, ',}'));
+  updateBunLock();
   const archive = (name, bytes) => {
     const path = join(root, name);
     writeFileSync(path, bytes);
@@ -29,7 +41,7 @@ const setup = t => {
   const stage = join(root, 'destination');
   const updateLock = () => writeFileSync(join(root, 'package-lock.json'), JSON.stringify(lock));
   updateLock();
-  return { a, b, stage, archive, lock, updateLock, verify: (...inputs) => spawnSync(process.execPath, [fixture, root, stage, ...inputs], { encoding: 'utf8' }) };
+  return { a, b, stage, archive, lock, updateLock, bunLock, updateBunLock, root, verify: (...inputs) => spawnSync(bun, [fixture, root, stage, ...inputs], { encoding: 'utf8' }) };
 };
 
 test('stages exactly the pinned bytes regardless of filenames or order', t => {
@@ -64,4 +76,37 @@ test('rejects inconsistent package metadata before staging', t => {
   lock.packages[''].dependencies.yaml = '^2.9.0';
   updateLock();
   assert.match(verify(a, b).stderr, /inconsistent SHA-512 lock pin for yaml/);
+});
+
+test('rejects Bun-only dependency drift before staging any bytes', t => {
+  for (const change of [
+    lock => { lock.workspaces[''].dependencies.yaml = '^2.9.0'; },
+    lock => { lock.packages.yaml[0] = 'yaml@2.9.1'; },
+    lock => { lock.packages.yaml[3] = pin('other fixture'); },
+    lock => { delete lock.packages.yaml; },
+  ]) {
+    const { a, b, stage, bunLock, updateBunLock, verify } = setup(t);
+    change(bunLock);
+    updateBunLock();
+    const result = verify(a, b);
+    assert.equal(result.status, 2, result.stderr);
+    assert.match(result.stderr, /Bun lock disagrees with npm lock for yaml/);
+    assert.equal(existsSync(stage), false);
+  }
+});
+
+test('rejects unsupported or malformed Bun lockfiles before staging', t => {
+  const first = setup(t);
+  first.bunLock.lockfileVersion = 99;
+  first.updateBunLock();
+  const second = setup(t);
+  writeFileSync(join(second.root, 'bun.lock'), 'not JSONC');
+  const third = setup(t);
+  rmSync(join(third.root, 'bun.lock'));
+  for (const { a, b, stage, verify } of [first, second, third]) {
+    const result = verify(a, b);
+    assert.equal(result.status, 2, result.stderr);
+    assert.match(result.stderr, /Cannot read supported Bun JSONC lockfile/);
+    assert.equal(existsSync(stage), false);
+  }
 });
