@@ -364,3 +364,55 @@ it is not the older #1/#5/#6 comparison archive and was not published.
 help-only experiment, not full CLI parity. Keep the shipped npm entry and
 default unchanged. Packaging and signing, platform and kernel coverage, and
 alias, connector and output-error parity still need their own acceptance.
+
+## Same-run Bookworm timing: portable help-only binary (2026-12-01)
+
+Measured the **exact two new artifacts** from the preceding replay, not the
+historical GNU executable. The two controls are the actual installed #8
+npm entry and the **same** package's real fast TypeScript entry run directly
+by Bun. The #8 lock/package build is from
+`cc7f309d78371937857c9a7e626ae46c5e2233d3` and its recorded offline pack
+digest is the one above; this is a Draft comparator, not a published product.
+All 319 regular archive members across the CLI, dotenv and yaml matched the
+cleanly installed bytes, and the npm entry symlink resolved to the packaged
+launcher. No synthetic print-only TS comparator was used.
+
+AMD EPYC 9V74, Linux amd64 kernel 6.18.64, digest-pinned Bookworm userspace
+(glibc 2.36), Node 24.22.3 and Bun 1.3.5. Each run pinned one logical CPU, with
+15 shuffled warmup rounds then 100 fresh processes per entry; windows include
+launch, exit and stdout/stderr capture, but not namespace setup. All 1,380
+invocations (warmups included) exited 0 with empty stderr and the pinned
+3,251 bytes. Times are p50 / nearest-rank p95 in milliseconds.
+
+| Seed / logical CPU | Static musl | Fresh GNU | Installed npm → Node → Bun | Direct Bun, real #8 | musl p95 reduction vs direct Bun |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2253 / 0 | 0.670 / 0.996 | 1.150 / 1.718 | 34.248 / 38.605 | 9.412 / 11.264 | 91.16% |
+| 2254 / 0 | 0.696 / 1.210 | 1.272 / 2.040 | 35.259 / 42.365 | 9.887 / 14.610 | 91.72% |
+| 2255 / 1 | 0.696 / 1.382 | 1.210 / 1.839 | 35.243 / 45.458 | 9.780 / 12.915 | 89.30% |
+
+The static artifact adds 94,040 bytes (+25.9%) over the fresh GNU executable.
+It cleared #2's 30% p95 threshold in all three same-host runs for positional
+`help`, including against the leaner direct-Bun control. These are warm-cache
+process measurements on one host, not an inference about cold starts, memory,
+full CLI behavior, other platforms, or remote work. Keep this opt-in: no
+default, runtime release, npm package, or CI policy changed. Alias and
+connector parity plus supported platforms and packaging still gate expansion.
+
+### Replay the four-arm timing
+
+Build the two pinned Rust artifacts described above. Install the recorded #8
+tarball offline in an empty prefix with the reviewed dotenv and yaml tarballs.
+Verify SHA-256 for each artifact, compare installed archive members, and check
+the installed launcher resolves to `@neuradesk/cli/bin/neura.js`. Use the fresh
+GNU Bookworm rootfs from the pinned manifest above. Mount the Node and Bun
+executables at `/tmp/runtime`, the npm prefix's `node_modules` at
+`/tmp/installed`, and a staging directory at `/tmp/bench` with the two binaries
+named `musl` and `gnu`, the pinned `src/help.txt` copied as `help.txt`, and
+[`benchmark-bookworm.cjs`](benchmark-bookworm.cjs). Mount these inputs read-only
+inside a network-disabled namespace; use empty `/tmp/home` and `/tmp/work`.
+Pin the runner and all descendants to CPU 0 or 1 (or adapt the CPU IDs if those
+aren't available), then run `/tmp/runtime/node /tmp/bench/benchmark-bookworm.cjs
+SEED CPU` once per row. JSON contains all elapsed samples; recompute median and
+nearest-rank p95 before comparing. Exact runtime SHA-256: Node
+`acbe4b8d9153b841ed0697cbfc4f93e767386620edb745ab9358306c0a6f31aa`, Bun
+`bbc0e1396336c4b6980bacc87747ea45dd733ce31321f3ba5c00a023aa035e69`.

@@ -1,0 +1,44 @@
+const fs = require("node:fs");
+const {spawnSync} = require("node:child_process");
+const {createHash} = require("node:crypto");
+const {performance} = require("node:perf_hooks");
+const reference = fs.readFileSync("/tmp/bench/help.txt");
+const cases = {
+  musl: ["/tmp/bench/musl", "help"],
+  gnu: ["/tmp/bench/gnu", "help"],
+  npm: ["/tmp/installed/.bin/neura", "help"],
+  bun: ["/tmp/runtime/bun", "/tmp/installed/@neuradesk/cli/src/cli.ts", "help"],
+};
+const [seedText, cpu] = process.argv.slice(2);
+let seed = Number(seedText) >>> 0;
+const env = {HOME:"/tmp/home",USERPROFILE:"/tmp/home",PATH:"/tmp/runtime:/usr/bin:/bin",LC_ALL:"C",TZ:"UTC"};
+const checkVersion = (exe, args) => {
+  const r = spawnSync(exe, args, {env, cwd:"/tmp/work", encoding:"utf8",timeout:5000});
+  if (r.status !== 0 || r.stderr) throw new Error(String(r.error ?? r.stderr));
+  return r.stdout.trim();
+};
+const versions = {node:process.version,bun:checkVersion("/tmp/runtime/bun",["--version"]),glibc:checkVersion("/usr/bin/getconf",["GNU_LIBC_VERSION"])};
+const uniq = fs.readFileSync("/proc/self/status","utf8").match(/^Cpus_allowed_list:\s*(\S+)/m)?.[1];
+if (versions.node !== "v24.22.3" || versions.bun !== "1.3.5" || versions.glibc !== "glibc 2.36" || uniq !== cpu) throw new Error("unexpected runtime or affinity");
+const fileSha = p => createHash("sha256").update(fs.readFileSync(p)).digest("hex");
+const samples = Object.fromEntries(Object.keys(cases).map(k => [k,[]]));
+for (let round = 0; round < 115; round++) {
+  const order = Object.keys(cases);
+  for (let i = order.length-1; i > 0; i--) {
+    seed = (Math.imul(seed,1664525)+1013904223) >>> 0;
+    const j = Math.floor(seed / 4294967296 * (i+1));
+    [order[i],order[j]] = [order[j],order[i]];
+  }
+  for (const name of order) {
+    const [exe,...args] = cases[name], start = performance.now();
+    const p = spawnSync(exe,args,{env,cwd:"/tmp/work",timeout:10000});
+    const ms = performance.now()-start;
+    if (p.status !== 0 || p.signal || p.error || p.stderr.length || !p.stdout.equals(reference)) throw new Error(name+" invalid help");
+    if (round >= 15) samples[name].push(ms);
+  }
+}
+const stats = Object.fromEntries(Object.entries(samples).map(([name,v])=>{
+  const s=v.slice().sort((a,b)=>a-b);
+  return [name,{p50:(s[49]+s[50])/2,p95:s[94],n:s.length}];
+}));
+console.log(JSON.stringify({cpu,seed:Number(seedText),versions,helpBytes:reference.length,helpSha:fileSha("/tmp/bench/help.txt"),stats,samples}));
