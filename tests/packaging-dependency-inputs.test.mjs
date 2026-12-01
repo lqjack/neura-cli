@@ -1,0 +1,67 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { test } from 'node:test';
+
+const fixture = fileURLToPath(new URL('../scripts/stage-locked-cli-deps.mjs', import.meta.url));
+const pin = text => 'sha512-' + createHash('sha512').update(text).digest('base64');
+const setup = t => {
+  const root = mkdtempSync(join(tmpdir(), 'cli-input-pins-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const dependencies = { dotenv: '^16.6.1', yaml: '^2.8.0' };
+  writeFileSync(join(root, 'package.json'), JSON.stringify({ dependencies }));
+  const lock = { packages: {
+    '': { dependencies },
+    'node_modules/dotenv': { integrity: pin('fixture one') },
+    'node_modules/yaml': { integrity: pin('fixture two') },
+  } };
+  const archive = (name, bytes) => {
+    const path = join(root, name);
+    writeFileSync(path, bytes);
+    return path;
+  };
+  const a = archive('one unused name.tgz', 'fixture one');
+  const b = archive('another name.tgz', 'fixture two');
+  const stage = join(root, 'destination');
+  const updateLock = () => writeFileSync(join(root, 'package-lock.json'), JSON.stringify(lock));
+  updateLock();
+  return { a, b, stage, archive, lock, updateLock, verify: (...inputs) => spawnSync(process.execPath, [fixture, root, stage, ...inputs], { encoding: 'utf8' }) };
+};
+
+test('stages exactly the pinned bytes regardless of filenames or order', t => {
+  const { a, b, stage, verify } = setup(t);
+  const r = verify(b, a);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(readFileSync(join(stage, 'dependency-0.tgz'), 'utf8'), 'fixture two');
+  assert.equal(readFileSync(join(stage, 'dependency-1.tgz'), 'utf8'), 'fixture one');
+});
+
+test('rejects an ordinary corrupted local fixture', t => {
+  const { a, b, verify } = setup(t);
+  writeFileSync(b, 'fixture truncated');
+  const r = verify(a, b);
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /does not match .*SHA-512 lock pin/);
+});
+
+test('rejects missing or duplicated inputs', async t => {
+  await t.test('missing', t => {
+    const { a, verify } = setup(t);
+    assert.match(verify(a).stderr, /one locally verified tarball/);
+  });
+  await t.test('duplicate', t => {
+    const { a, verify } = setup(t);
+    assert.match(verify(a, a).stderr, /does not match .*SHA-512 lock pin/);
+  });
+});
+
+test('rejects inconsistent package metadata before staging', t => {
+  const { a, b, lock, updateLock, verify } = setup(t);
+  lock.packages[''].dependencies.yaml = '^2.9.0';
+  updateLock();
+  assert.match(verify(a, b).stderr, /inconsistent SHA-512 lock pin for yaml/);
+});
