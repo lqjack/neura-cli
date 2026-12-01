@@ -319,3 +319,48 @@ Rust p95 is 79% lower than the direct fast Bun control on this measurement,
 above #2's 30% threshold for this command only. Keep it opt-in: the tested
 glibc 2.31 failure and output-error difference above still apply. No
 migration, package publication, default switch, or cross-platform result.
+
+## Paired Linux amd64 musl and GNU replay (2026-12-01)
+
+The experiment source is pinned to `2a04497253771aa174fc5096647c667339184020`.
+Verified the nine experiment blobs; used read-only, digest-verified Docker
+Official Image layers in separate network-disabled Linux namespaces, on one
+kernel (6.18.64). No host runtime libraries were mounted. This is a userspace
+comparison, not a test of an old kernel or a release build for every Linux host.
+
+| Input | Docker Official Image Linux amd64 manifest digest |
+| --- | --- |
+| Rust 1.85.1 Alpine, GCC 14.2 / musl | `sha256:813376c206852d4250641eb86720c04fd20fbc6547d1a030c93a45b22a1303a3` |
+| Rust 1.85.1 slim Bookworm, GCC 12.2 / glibc 2.36 | `sha256:3490aa77d179a59d67e94239cca96dd84030b564470859200f535b942bdffedf` |
+| Debian Bullseye slim / glibc 2.31 | `sha256:70509c95d1857a3704c0a5d92ee2e0adac95f612a9386889d70760bfd7c1ebba` |
+
+In each matching Rust userspace run `cargo test --locked --offline --target TARGET`
+and `cargo build --release --locked --offline --target TARGET`, with
+`x86_64-unknown-linux-musl` or `x86_64-unknown-linux-gnu`. Both targets passed
+the two integration tests. Two fresh musl builds matched byte-for-byte: 457,016
+bytes, SHA-256 `96f1eddf3e3b95f10a5bc1ad57e4cabe68bbfacfe82765915d0c60eb30c8df90`;
+`readelf -lW` and `-dW` show no program interpreter or shared dependency.
+The fresh GNU control was 362,976 bytes, SHA-256
+`fe9d14f39be8e89b54c16dc802565bcc72d0cdf14c0c62eb3ac2d6bf03ca7dc3`; it
+requests the glibc loader and needs `libgcc_s.so.1` and `libc.so.6`. It is
+not the previous GNU binary.
+
+| Release artifact | Bullseye 2.31 | Bookworm 2.36 |
+| --- | --- | --- |
+| musl positional `help` | Pass | Pass |
+| fresh GNU positional `help` | Exit 1: missing `GLIBC_2.32`, `2.33`, `2.34` | Pass |
+
+Pass means exit 0, exactly 3,251 expected stdout bytes (SHA-256
+`63ac9e24f850994f8a652353384aa147e6ea52b7dda455ffd741bff8e9fc29f0`)
+and empty stderr. The musl artifact also passed on Alpine. There and on
+Bullseye, unsupported aliases and connector commands still exit 2; an already
+closed pipe was quiet (5/5), and `/dev/full` returned exit 1 (5/5).
+The separately installed #8 npm-pack control
+(`4e2dffc5b76d7dd6461cabed1c843f520b3ee935cfa4da24ff508138dbc67ae2`)
+via Node 24.22.3 and Bun 1.3.5 passed `help`, `--help` and `-h` on Bullseye;
+it is not the older #1/#5/#6 comparison archive and was not published.
+
+**Decision:** musl fixes this tested GNU loader failure for the opt-in
+help-only experiment, not full CLI parity. Keep the shipped npm entry and
+default unchanged. Packaging and signing, platform and kernel coverage, and
+alias, connector and output-error parity still need their own acceptance.
