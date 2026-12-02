@@ -30,6 +30,9 @@ if (!rootLock || !['name', 'version'].every(key =>
   source[key] === lock[key] && source[key] === rootLock[key])) {
   console.error('npm lock root identity does not match package.json');
   process.exitCode = 2;
+} else if (!['bin/neura.js', './bin/neura.js'].includes(source.bin?.neura)) {
+  console.error('package.json must expose the neura launcher at bin/neura.js');
+  process.exitCode = 2;
 }
 JS
 scratch="$(mktemp -d)"

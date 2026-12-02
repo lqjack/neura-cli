@@ -7,7 +7,8 @@ bash scripts/verify-gateway-migration-package.sh
 ```
 
 Both modes first require the name and version in `package.json` to match the
-top-level and root package entries of `package-lock.json`. The pack receipt
+top-level and root package entries of `package-lock.json`, and require the
+manifest to expose the `neura` command at `bin/neura.js`. The pack receipt
 also checks the name and version reported by npm against the source manifest.
 Run `node --test tests/packaging-root-identity.test.mjs` for isolated negative
 controls before invoking npm.
