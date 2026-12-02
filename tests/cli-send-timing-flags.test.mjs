@@ -9,15 +9,16 @@ import { fileURLToPath } from "node:url"
 
 const launcher = fileURLToPath(new URL("../bin/neura.js", import.meta.url))
 
-async function send(args) {
+async function send(args, submit = { taskId: "fixture/flags", status: "queued" }) {
   const home = mkdtempSync(join(tmpdir(), "neura-send-flags-"))
   const calls = []
   const server = createServer((req, res) => {
     calls.push([req.method, req.url])
     req.resume()
     res.setHeader("content-type", "application/json")
+    if (req.method === "POST") res.statusCode = 202
     res.end(JSON.stringify(req.method === "POST"
-      ? { taskId: "fixture/flags", status: "queued" }
+      ? submit
       : { taskId: "fixture/flags", status: "completed", done: true }))
   })
   await new Promise((ok, reject) => server.once("error", reject).listen(0, "127.0.0.1", ok))
@@ -58,5 +59,18 @@ for (const args of [[], ["--timeout", "1.5", "--poll", "0"]]) {
     assert.equal(r.code, 0, r.stderr)
     assert.equal(JSON.parse(r.stdout).result.done, true)
     assert.deepEqual(r.calls, [["POST", "/api/cli/send"], ["GET", "/api/cli/tasks/fixture%2Fflags"]])
+  })
+}
+
+
+for (const [label, taskId] of [["missing", undefined], ["numeric", 42], ["blank", "  "]]) {
+  test(`rejects a ${label} acknowledgement without polling or writing a JSON result`, async () => {
+    const r = await send([], { taskId, status: "queued" })
+    assert.equal(r.code, 1)
+    assert.equal(r.signal, null)
+    assert.equal(r.stdout, "")
+    assert.deepEqual(r.calls, [["POST", "/api/cli/send"]])
+    assert.match(r.stderr,
+      /^\[NeuraCLI\] send server=http:\/\/127\.0\.0\.1:\d+\nInvalid send response: expected nonempty task ID\n$/)
   })
 }

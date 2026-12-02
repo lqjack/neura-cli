@@ -51,6 +51,13 @@ export type CliTaskPollResult = {
   deskPath?: string
 }
 
+export class CliInvalidSendResponseError extends Error {
+  constructor() {
+    super("Invalid send response: expected nonempty task ID")
+    this.name = "CliInvalidSendResponseError"
+  }
+}
+
 export async function sendMessage(
   message: string,
   opts: {
@@ -143,8 +150,11 @@ export async function sendMessage(
       metricActuals: opts.metricActuals,
     }),
   })
-  if (!r.ok || !r.data?.taskId) {
+  if (!r.ok) {
     throw new Error(r.error ?? `send failed HTTP ${r.status}`)
+  }
+  if (typeof r.data?.taskId !== "string" || !r.data.taskId.trim()) {
+    throw new CliInvalidSendResponseError()
   }
   return r.data
 }

@@ -30,8 +30,14 @@ describe("send-client (standalone)", () => {
 describe("tracking after send acknowledgement", () => {
   const taskId = "fixture/task-one"
 
-  for (const acknowledge of [true, false]) {
-    test(acknowledge ? "keeps acknowledged ID when first poll fails" : "does not invent an ID when the acknowledgement is missing", async () => {
+  const acknowledgements = [
+    { label: "keeps the acknowledged slash ID when first poll fails", replyId: taskId },
+    { label: "does not invent an ID when the acknowledgement is missing", replyId: undefined },
+    { label: "does not poll a numeric acknowledgement ID", replyId: 42 },
+    { label: "does not poll a blank acknowledgement ID", replyId: "  " },
+  ]
+  for (const { label, replyId } of acknowledgements) {
+    test(label, async () => {
       const calls: string[] = []
       const server = Bun.serve({
         hostname: "127.0.0.1",
@@ -40,7 +46,7 @@ describe("tracking after send acknowledgement", () => {
           const path = new URL(request.url).pathname
           calls.push(`${request.method} ${path}`)
           if (request.method === "POST" && path === "/api/cli/send") {
-            return Response.json(acknowledge ? { taskId, status: "queued" } : { status: "queued" }, { status: 202 })
+            return Response.json({ taskId: replyId, status: "queued" }, { status: 202 })
           }
           if (request.method === "GET" && path === "/api/cli/tasks/fixture%2Ftask-one") {
             return Response.json({ error: "fixture poll unavailable" }, { status: 503 })
@@ -56,14 +62,15 @@ describe("tracking after send acknowledgement", () => {
           failure = e
         }
         expect(failure).toBeInstanceOf(Error)
-        if (acknowledge) {
+        if (replyId === taskId) {
           expect(failure).toMatchObject({ name: "CliTaskTrackingError", taskId })
           expect((failure as Error).message).toContain(taskId)
           expect((failure as Error).cause).toBeInstanceOf(Error)
           expect(calls).toEqual(["POST /api/cli/send", "GET /api/cli/tasks/fixture%2Ftask-one"])
         } else {
-          expect(failure).not.toHaveProperty("taskId")
           expect(calls).toEqual(["POST /api/cli/send"])
+          expect(failure).not.toHaveProperty("taskId")
+          expect((failure as Error).message).toBe("Invalid send response: expected nonempty task ID")
         }
       } finally {
         server.stop(true)

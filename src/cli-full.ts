@@ -14,6 +14,7 @@ import { NEURA } from "@/lib/neura/branding"
 import { printHelp } from "./cli-help"
 import { resolveGatewayUrl } from "@/lib/neura-cli/gateway-tools"
 import {
+  CliInvalidSendResponseError,
   CliTaskTrackingError,
   formatTaskResult,
   resolveNeuraServerUrl,
@@ -1057,6 +1058,6 @@ async function main() {
 }
 
 main().catch((e) => {
-  console.error(e instanceof CliTaskTrackingError ? e.message : e)
+  console.error(e instanceof CliTaskTrackingError || e instanceof CliInvalidSendResponseError ? e.message : e)
   process.exit(1)
 })
