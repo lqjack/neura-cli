@@ -40,6 +40,8 @@ def main():
         wrapped_bun = shutil.which("bun", path=env["PATH"])
         if wrapped_bun is None or not bun.samefile(wrapped_bun):
             args.error("wrapper PATH does not resolve bun to the same file as --bun")
+        if node.is_file() and node.samefile(bun):
+            args.error("--node and --bun must name different executables")
 
         def run(name):
             start = time.perf_counter()

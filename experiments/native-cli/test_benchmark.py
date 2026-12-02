@@ -15,7 +15,7 @@ HELP_SHA256 = "63ac9e24f850994f8a652353384aa147e6ea52b7dda455ffd741bff8e9fc29f0"
 
 @unittest.skipUnless(os.name == "posix", "POSIX executable stand-ins")
 class BenchmarkPreflight(unittest.TestCase):
-    def replay(self, *, empty=False, wrong_bun=False):
+    def replay(self, *, empty=False, wrong_bun=False, alias=None):
         with tempfile.TemporaryDirectory() as root:
             scratch = Path(root)
             stdout = (
@@ -25,6 +25,13 @@ class BenchmarkPreflight(unittest.TestCase):
                 executable = scratch / name
                 executable.write_text("#!/bin/sh\n" + stdout, encoding="utf-8")
                 executable.chmod(0o700)
+            if alias:
+                node = scratch / "node"
+                node.unlink()
+                if alias == "symlink":
+                    node.symlink_to(scratch / "bun")
+                else:
+                    os.link(scratch / "bun", node)
             packaged = scratch / "pkg"
             packaged.mkdir()
             return subprocess.run(
@@ -54,6 +61,14 @@ class BenchmarkPreflight(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(result.stdout, "")
         self.assertIn("wrapper PATH does not resolve", result.stderr)
+
+    def test_node_and_bun_must_not_be_the_same_executable(self):
+        for alias in ("symlink", "hardlink"):
+            with self.subTest(alias=alias):
+                result = self.replay(alias=alias)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertEqual(result.stdout, "")
+                self.assertIn("--node and --bun must name different executables", result.stderr)
 
 
 if __name__ == "__main__":
