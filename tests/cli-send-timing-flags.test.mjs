@@ -11,13 +11,21 @@ const launcher = fileURLToPath(new URL("../bin/neura.js", import.meta.url))
 
 async function send(args, submit = { taskId: "fixture/flags", status: "queued" }, {
   json = true,
+  captureSubmit = false,
   result = { taskId: "fixture/flags", status: "completed", done: true },
 } = {}) {
   const home = mkdtempSync(join(tmpdir(), "neura-send-flags-"))
   const calls = []
-  const server = createServer((req, res) => {
+  let submitted
+  const server = createServer(async (req, res) => {
     calls.push([req.method, req.url])
-    req.resume()
+    if (captureSubmit && req.method === "POST") {
+      const chunks = []
+      for await (const chunk of req) chunks.push(chunk)
+      submitted = JSON.parse(Buffer.concat(chunks).toString("utf8"))
+    } else {
+      req.resume()
+    }
     res.setHeader("content-type", "application/json")
     if (req.method === "POST") res.statusCode = 202
     res.end(JSON.stringify(req.method === "POST"
@@ -34,7 +42,7 @@ async function send(args, submit = { taskId: "fixture/flags", status: "queued" }
       let stdout = "", stderr = ""
       p.stdout.on("data", data => stdout += data)
       p.stderr.on("data", data => stderr += data)
-      p.once("error", reject).once("close", (code, signal) => ok({ code, signal, stdout, stderr, calls }))
+      p.once("error", reject).once("close", (code, signal) => ok({ code, signal, stdout, stderr, calls, ...(captureSubmit ? { submitted } : {}) }))
     })
   } finally {
     server.closeAllConnections()
@@ -161,3 +169,22 @@ test("does not emit an approval handoff for a rejected terminal report", async (
   assert.doesNotMatch(text.stderr, /awaiting approval — open/)
   assert.deepEqual(text.calls, [["POST", "/api/cli/send"], ["GET", "/api/cli/tasks/fixture%2Fflags"]])
 })
+
+for (const [label, args, expected] of [
+  ["an empty compact metric", ["--metric", "duration="], undefined],
+  ["a whitespace compact metric", ["--metric", "duration=  "], undefined],
+  ["a whitespace named metric", ["--metric-duration", "  "], undefined],
+  ["explicit zero in compact form", ["--metric", "duration=0"], { duration: 0 }],
+  ["explicit zero in named form", ["--metric-duration", "0"], { duration: 0 }],
+  ["mixed valid and missing metrics", ["--metric", "ratio=2.5,offset=-0.75,missing= ,invalid=oops", "--metric-count", "3"], { ratio: 2.5, offset: -0.75, count: 3 }],
+  ["invalid metrics only", ["--metric", "duration=oops", "--metric-count", "nope"], undefined],
+]) {
+  test(`submits the correct measured values for ${label}`, async () => {
+    const r = await send(args, undefined, { captureSubmit: true })
+    assert.equal(r.code, 0, r.stderr)
+    assert.equal(JSON.parse(r.stdout).result.done, true)
+    assert.deepEqual(r.calls, [["POST", "/api/cli/send"], ["GET", "/api/cli/tasks/fixture%2Fflags"]])
+    assert.equal(Object.hasOwn(r.submitted, "metricActuals"), expected !== undefined)
+    assert.deepEqual(r.submitted.metricActuals, expected)
+  })
+}

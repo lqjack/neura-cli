@@ -695,7 +695,7 @@ async function cmdSend(message: string, flags: Parsed["flags"]) {
   const json = flag(flags, "json")
   const metricActuals: Record<string, number> = {}
   for (const [k, v] of Object.entries(flags)) {
-    if (k.startsWith("metric-") && typeof v === "string") {
+    if (k.startsWith("metric-") && typeof v === "string" && v.trim()) {
       const name = k.slice("metric-".length)
       const n = Number(v)
       if (name && Number.isFinite(n)) metricActuals[name] = n
@@ -706,7 +706,7 @@ async function cmdSend(message: string, flags: Parsed["flags"]) {
     for (const part of metricFlag.split(",")) {
       const [name, val] = part.split("=").map((s) => s.trim())
       const n = Number(val)
-      if (name && Number.isFinite(n)) metricActuals[name] = n
+      if (name && val && Number.isFinite(n)) metricActuals[name] = n
     }
   }
 
