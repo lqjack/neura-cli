@@ -134,3 +134,30 @@ for (const [status, done] of [["provider-future-status", true], ["pending_review
     assert.deepEqual(r.calls, [["POST", "/api/cli/send"], ["GET", "/api/cli/tasks/fixture%2Fflags"]])
   })
 }
+
+for (const status of ["pending_review", "awaiting_approval"]) {
+  test(`keeps the handoff for an untrusted preliminary report in ${status}`, async () => {
+    const submit = { taskId: "fixture/flags", status: "queued", deskPath: "/collab/fixture-case" }
+    const result = { taskId: submit.taskId, status, done: false, finalReport: "Draft summary" }
+    const text = await send([], submit, { json: false, result })
+    assert.equal(text.code, 1)
+    assert.equal(text.signal, null)
+    assert.equal(text.stdout, "ERROR: no agent token usage recorded and report too short — likely non-LLM output\n")
+    assert.match(text.stderr, /\[send\] awaiting approval — open \/collab\/fixture-case\n/)
+    assert.deepEqual(text.calls, [["POST", "/api/cli/send"], ["GET", "/api/cli/tasks/fixture%2Fflags"]])
+    const json = await send([], submit, { result })
+    assert.equal(json.code, 0)
+    assert.deepEqual(JSON.parse(json.stdout), { submit, result })
+    assert.doesNotMatch(json.stderr, /awaiting approval — open/)
+    assert.deepEqual(json.calls, text.calls)
+  })
+}
+
+test("does not emit an approval handoff for a rejected terminal report", async () => {
+  const submit = { taskId: "fixture/flags", status: "queued", deskPath: "/collab/fixture-case" }
+  const result = { taskId: submit.taskId, status: "completed", done: true, finalReport: "Draft summary" }
+  const text = await send([], submit, { json: false, result })
+  assert.equal(text.code, 1)
+  assert.doesNotMatch(text.stderr, /awaiting approval — open/)
+  assert.deepEqual(text.calls, [["POST", "/api/cli/send"], ["GET", "/api/cli/tasks/fixture%2Fflags"]])
+})

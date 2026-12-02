@@ -792,10 +792,10 @@ async function cmdSend(message: string, flags: Parsed["flags"]) {
   }
   const outcome = describeTaskResult(result)
   console.log(outcome.text)
-  if (outcome.rejected) process.exit(1)
   if (result.status === "awaiting_approval" || result.status === "pending_review") {
     console.error(`[send] awaiting approval — open ${submit.deskPath ?? result.deskPath ?? "NeuraDesk /collab"}`)
   }
+  if (outcome.rejected) process.exit(1)
 }
 
 async function cmdServiceRegister(flags: Parsed["flags"]) {
