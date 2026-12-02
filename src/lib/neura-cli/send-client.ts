@@ -250,7 +250,7 @@ export async function runSendMessage(
   throw new Error(`task ${submit.taskId} timed out after ${timeoutMs}ms`)
 }
 
-export function formatTaskResult(result: CliTaskPollResult): string {
+export function describeTaskResult(result: CliTaskPollResult): { text: string; rejected: boolean } {
   const validated = validateCollabTaskAiOutput({
     status: result.status,
     finalReport: result.finalReport,
@@ -258,9 +258,16 @@ export function formatTaskResult(result: CliTaskPollResult): string {
     agentOutputs: result.agentOutputs,
   })
   if (!validated.ok) {
-    return validated.reason.startsWith("(") ? validated.reason : `ERROR: ${validated.reason}`
+    return {
+      text: validated.reason.startsWith("(") ? validated.reason : `ERROR: ${validated.reason}`,
+      rejected: validated.kind === "rejected",
+    }
   }
-  return validated.text
+  return { text: validated.text, rejected: false }
+}
+
+export function formatTaskResult(result: CliTaskPollResult): string {
+  return describeTaskResult(result).text
 }
 
 export { resolveNeuraServerUrl }

@@ -9,7 +9,10 @@ import { fileURLToPath } from "node:url"
 
 const launcher = fileURLToPath(new URL("../bin/neura.js", import.meta.url))
 
-async function send(args, submit = { taskId: "fixture/flags", status: "queued" }) {
+async function send(args, submit = { taskId: "fixture/flags", status: "queued" }, {
+  json = true,
+  result = { taskId: "fixture/flags", status: "completed", done: true },
+} = {}) {
   const home = mkdtempSync(join(tmpdir(), "neura-send-flags-"))
   const calls = []
   const server = createServer((req, res) => {
@@ -19,14 +22,14 @@ async function send(args, submit = { taskId: "fixture/flags", status: "queued" }
     if (req.method === "POST") res.statusCode = 202
     res.end(JSON.stringify(req.method === "POST"
       ? submit
-      : { taskId: "fixture/flags", status: "completed", done: true }))
+      : result))
   })
   await new Promise((ok, reject) => server.once("error", reject).listen(0, "127.0.0.1", ok))
   try {
     const url = "http://127.0.0.1:" + server.address().port
     return await new Promise((ok, reject) => {
       const p = spawn(process.execPath,
-        [launcher, "send", "test flags", "--server", url, "--json", ...args],
+        [launcher, "send", "test flags", "--server", url, ...(json ? ["--json"] : []), ...args],
         { cwd: home, env: { PATH: process.env.PATH, HOME: home, USERPROFILE: home }, timeout: 5_000 })
       let stdout = "", stderr = ""
       p.stdout.on("data", data => stdout += data)
@@ -74,3 +77,37 @@ for (const [label, taskId] of [["missing", undefined], ["numeric", 42], ["blank"
       /^\[NeuraCLI\] send server=http:\/\/127\.0\.0\.1:\d+\nInvalid send response: expected nonempty task ID\n$/)
   })
 }
+
+
+const report = "ERROR: The onboarding issue was traced to an archived configuration. The report documents the resolved support case and the verified change."
+const ordinaryReport = "The verified onboarding correction was documented and sent back to the support team with the original case reference."
+const reportCases = [
+  ["literal ERROR prefix", { status: "completed", done: true, finalReport: report }, 0, report],
+  ["ordinary validated report", { status: "completed", done: true, finalReport: ordinaryReport }, 0, ordinaryReport],
+  ["rejected report", { status: "completed", done: true, finalReport: "short" }, 1,
+    "ERROR: no agent token usage recorded and report too short — likely non-LLM output"],
+  ["infrastructure error report", { status: "completed", done: true, finalReport: "Error: LiteLLM did not return a result." }, 1,
+    "ERROR: infra error text in task output — fix LiteLLM / connection settings"],
+  ["approval without a report", { status: "awaiting_approval", done: false }, 0,
+    "(status=awaiting_approval, no finalReport yet)"],
+  ["failed with a parenthesized diagnostic", { status: "failed", done: true, errorMessage: "(not authorized)" }, 1,
+    "(not authorized)"],
+]
+for (const [label, snap, code, expected] of reportCases) {
+  test(`sets exit status from the task outcome for ${label}`, async () => {
+    const result = { taskId: "fixture/flags", ...snap }
+    const text = await send([], undefined, { json: false, result })
+    assert.equal(text.signal, null)
+    assert.equal(text.stdout, expected + "\n")
+    assert.deepEqual(text.calls, [["POST", "/api/cli/send"], ["GET", "/api/cli/tasks/fixture%2Fflags"]])
+    assert.equal(text.code, code, text.stderr)
+    if (snap.status === "awaiting_approval") assert.match(text.stderr, /awaiting approval — open NeuraDesk/)
+  })
+}
+test("keeps the completed report intact in JSON mode", async () => {
+  const result = { taskId: "fixture/flags", status: "completed", done: true, finalReport: report }
+  const response = await send([], undefined, { result })
+  assert.equal(response.code, 0, response.stderr)
+  assert.deepEqual(JSON.parse(response.stdout).result, result)
+  assert.deepEqual(response.calls, [["POST", "/api/cli/send"], ["GET", "/api/cli/tasks/fixture%2Fflags"]])
+})

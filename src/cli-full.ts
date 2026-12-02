@@ -16,7 +16,7 @@ import { resolveGatewayUrl } from "@/lib/neura-cli/gateway-tools"
 import {
   CliInvalidSendResponseError,
   CliTaskTrackingError,
-  formatTaskResult,
+  describeTaskResult,
   resolveNeuraServerUrl,
   runSendMessage,
 } from "@/lib/neura-cli/send-client"
@@ -790,9 +790,9 @@ async function cmdSend(message: string, flags: Parsed["flags"]) {
   if (submit.workflow?.name) {
     console.error(`[send] workflow=${submit.workflow.name} skills=${submit.workflow.skills?.join(",") ?? ""}`)
   }
-  const output = formatTaskResult(result)
-  console.log(output)
-  if (result.status === "failed" || output.startsWith("ERROR:")) process.exit(1)
+  const outcome = describeTaskResult(result)
+  console.log(outcome.text)
+  if (outcome.rejected) process.exit(1)
   if (result.status === "awaiting_approval" || result.status === "pending_review") {
     console.error(`[send] awaiting approval — open ${submit.deskPath ?? result.deskPath ?? "NeuraDesk /collab"}`)
   }
