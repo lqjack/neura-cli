@@ -111,3 +111,26 @@ test("keeps the completed report intact in JSON mode", async () => {
   assert.deepEqual(JSON.parse(response.stdout).result, result)
   assert.deepEqual(response.calls, [["POST", "/api/cli/send"], ["GET", "/api/cli/tasks/fixture%2Fflags"]])
 })
+
+for (const [label, status] of [["missing", undefined], ["numeric", 42], ["blank", "  "]]) {
+  for (const json of [true, false]) {
+    test(`rejects a ${label} poll status without claiming a result in ${json ? "JSON" : "text"} mode`, async () => {
+      const r = await send([], undefined, { json, result: { taskId: "fixture/flags", status, done: true } })
+      assert.equal(r.code, 1)
+      assert.equal(r.signal, null)
+      assert.equal(r.stdout, "")
+      assert.match(r.stderr, /Task "fixture\/flags" was acknowledged, but its status could not be read: Invalid poll response: expected nonempty status/)
+      assert.deepEqual(r.calls, [["POST", "/api/cli/send"], ["GET", "/api/cli/tasks/fixture%2Fflags"]])
+    })
+  }
+}
+
+for (const [status, done] of [["provider-future-status", true], ["pending_review", false]]) {
+  test(`preserves the readable poll status ${status}`, async () => {
+    const result = { taskId: "fixture/flags", status, done }
+    const r = await send([], undefined, { result })
+    assert.equal(r.code, 0, r.stderr)
+    assert.deepEqual(JSON.parse(r.stdout).result, result)
+    assert.deepEqual(r.calls, [["POST", "/api/cli/send"], ["GET", "/api/cli/tasks/fixture%2Fflags"]])
+  })
+}

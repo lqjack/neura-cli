@@ -179,6 +179,9 @@ export async function pollCliTask(
   if (r.data.taskId !== taskId) {
     throw new Error("Invalid poll response: task ID does not match the acknowledged task")
   }
+  if (typeof r.data.status !== "string" || !r.data.status.trim()) {
+    throw new Error("Invalid poll response: expected nonempty status")
+  }
   return r.data
 }
 
