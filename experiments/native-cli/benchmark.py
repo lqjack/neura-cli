@@ -5,12 +5,21 @@ import json
 import math
 import os
 import pathlib
+import platform
 import random
 import shutil
 import statistics
 import subprocess
 import tempfile
 import time
+
+
+def fingerprint(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def main():
@@ -43,6 +52,28 @@ def main():
         if node.is_file() and node.samefile(bun):
             args.error("--node and --bun must name different executables")
 
+        input_paths = {
+            "node_executable": node,
+            "bun_executable": bun,
+            "native_executable": native,
+            "npm_launcher": pkg / "bin/neura.js",
+            "typescript_entry": pkg / "src/cli.ts",
+            "package_manifest": pkg / "package.json",
+        }
+
+        def fingerprint_inputs():
+            result = {}
+            for name, path in input_paths.items():
+                if not path.is_file():
+                    args.error(f"cannot fingerprint benchmark input {name}: expected a regular file")
+                try:
+                    result[name] = fingerprint(path)
+                except OSError:
+                    args.error(f"cannot fingerprint benchmark input {name}: file is unreadable")
+            return result
+
+        measured_inputs = fingerprint_inputs()
+
         def run(name):
             start = time.perf_counter()
             result = subprocess.run(commands[name], check=True, capture_output=True, cwd=home, env=env, timeout=10)
@@ -61,7 +92,13 @@ def main():
         random.Random(68).shuffle(order)
         for name in order:
             samples[name].append(run(name))
+        after = fingerprint_inputs()
+        changed = [name for name in measured_inputs if measured_inputs[name] != after[name]]
+        if changed:
+            args.error("benchmark inputs changed: " + ", ".join(changed))
         print(json.dumps({
+            "platform": {"system": platform.system(), "machine": platform.machine()},
+            "measured_input_sha256": measured_inputs,
             "runs_per_case": cfg.n, "help_bytes": len(reference),
             "help_sha256": hashlib.sha256(reference).hexdigest(),
             "native_binary_bytes": native.stat().st_size,

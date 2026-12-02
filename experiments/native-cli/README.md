@@ -33,6 +33,22 @@ the clean wrapper PATH must resolve to the same file passed with `--bun`.
 Run `python3 -m unittest -v test_benchmark.py` on POSIX to check these guardrails
 with offline stand-ins (no timing assertions).
 
+The portable report fingerprints the files supplied to the timed commands:
+the Node, Bun and native executables, installed Node launcher and TypeScript
+entry, and the package manifest. Hashes are captured before warm-up and
+checked again after sampling, outside the timed windows. Missing or
+unreadable inputs and observed changes suppress the result. The report also
+records the host OS and machine architecture. Keep the checkout and install
+immutable for the run; matching before/after hashes cannot rule out a
+transient replacement. These are selected file fingerprints, not a digest of
+the entire installation or verification of build provenance.
+
+For any new comparison, also retain the exact source commit or composition,
+the SHA-256 of the npm archive actually used for the offline install, and the
+runtime/toolchain versions in the accompanying evidence. Do not substitute a
+matching package version, an archive from another checkout, or the help
+digest for that evidence.
+
 The harness then measures fresh
 processes, seeded interleaving, temporary HOME/CWD, five warm-up runs per
 case and 60 timed runs per case. Debian 13 x86_64, Node 24.22.3, Bun 1.3.5,

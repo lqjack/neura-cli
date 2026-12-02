@@ -1,4 +1,5 @@
 """Offline acceptance for the measurement preflight; no timing assertions."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -15,7 +16,7 @@ HELP_SHA256 = "63ac9e24f850994f8a652353384aa147e6ea52b7dda455ffd741bff8e9fc29f0"
 
 @unittest.skipUnless(os.name == "posix", "POSIX executable stand-ins")
 class BenchmarkPreflight(unittest.TestCase):
-    def replay(self, *, empty=False, wrong_bun=False, alias=None):
+    def replay(self, *, empty=False, wrong_bun=False, alias=None, variant="a", missing_entry=False, mutate=False):
         with tempfile.TemporaryDirectory() as root:
             scratch = Path(root)
             stdout = (
@@ -23,7 +24,10 @@ class BenchmarkPreflight(unittest.TestCase):
             )
             for name in ("node", "bun", "native", "other-bun"):
                 executable = scratch / name
-                executable.write_text("#!/bin/sh\n" + stdout, encoding="utf-8")
+                body = "#!/bin/sh\n" + stdout + (f"# native {variant}\n" if name == "native" else "")
+                if name == "native" and mutate:
+                    body += 'printf "# changed\\n" >> "$0"\n'
+                executable.write_text(body, encoding="utf-8")
                 executable.chmod(0o700)
             if alias:
                 node = scratch / "node"
@@ -34,6 +38,16 @@ class BenchmarkPreflight(unittest.TestCase):
                     os.link(scratch / "bun", node)
             packaged = scratch / "pkg"
             packaged.mkdir()
+            for path, source in {
+                "package.json": '{"version": "0.1.2"}\n',
+                "bin/neura.js": "// same launcher\n",
+                "src/cli.ts": f"// dispatch {variant}\n",
+            }.items():
+                if missing_entry and path == "src/cli.ts":
+                    continue
+                file = packaged / path
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_text(source, encoding="utf-8")
             return subprocess.run(
                 [sys.executable, str(HERE / "benchmark.py"),
                  "--node", str(scratch / "node"),
@@ -49,6 +63,38 @@ class BenchmarkPreflight(unittest.TestCase):
         report = json.loads(result.stdout)
         self.assertEqual(report["help_sha256"], HELP_SHA256)
         self.assertEqual(report["help_bytes"], 3251)
+
+    def test_same_help_and_version_can_have_different_measured_inputs(self):
+        reports = {}
+        for variant in ("a", "b"):
+            result = self.replay(variant=variant)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            reports[variant] = json.loads(result.stdout)
+        for variant, report in reports.items():
+            self.assertEqual(report["help_sha256"], HELP_SHA256)
+            inputs = report["measured_input_sha256"]
+            self.assertEqual(set(inputs), {"node_executable", "bun_executable", "native_executable",
+                                           "npm_launcher", "typescript_entry", "package_manifest"})
+            self.assertEqual(inputs["package_manifest"],
+                             hashlib.sha256(b'{"version": "0.1.2"}\n').hexdigest())
+            self.assertEqual(inputs["npm_launcher"],
+                             hashlib.sha256(b"// same launcher\n").hexdigest())
+            self.assertEqual(inputs["typescript_entry"],
+                             hashlib.sha256(f"// dispatch {variant}\n".encode()).hexdigest())
+        self.assertNotEqual(reports["a"]["measured_input_sha256"]["native_executable"],
+                            reports["b"]["measured_input_sha256"]["native_executable"])
+
+    def test_missing_measured_entry_produces_no_receipt(self):
+        result = self.replay(missing_entry=True)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("cannot fingerprint benchmark input typescript_entry", result.stderr)
+
+    def test_input_changed_during_sampling_produces_no_receipt(self):
+        result = self.replay(mutate=True)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("benchmark inputs changed: native_executable", result.stderr)
 
     def test_agreeing_empty_outputs_are_not_parity(self):
         result = self.replay(empty=True)
