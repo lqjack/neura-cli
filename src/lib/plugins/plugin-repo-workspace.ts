@@ -60,7 +60,8 @@ export function loadPluginConnectorCatalog(pluginSlug: string): PluginConnectorC
       id: String(c.id),
       label: String(c.label ?? c.id),
       description: String(c.description ?? ""),
-      required: Boolean(c.required),
+      required: c.required === true ||
+        (typeof c.required === "string" && c.required.trim().toLowerCase() === "true"),
       mcpServer: c.mcp_server ? String(c.mcp_server) : undefined,
       requiredEnv: Array.isArray(c.required_env) ? c.required_env.map(String) : [],
       envSource: String(c.env_source ?? "optional"),

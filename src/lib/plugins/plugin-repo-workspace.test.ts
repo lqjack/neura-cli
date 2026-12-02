@@ -1,0 +1,44 @@
+import { afterEach, describe, expect, test } from "bun:test"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { loadPluginConnectorCatalog } from "./plugin-repo-workspace"
+
+const previousRoot = process.env.NEURA_PLUGIN_BUNDLE_ROOT
+let scratch: string | undefined
+afterEach(() => {
+  if (scratch) rmSync(scratch, { recursive: true, force: true })
+  if (previousRoot === undefined) delete process.env.NEURA_PLUGIN_BUNDLE_ROOT
+  else process.env.NEURA_PLUGIN_BUNDLE_ROOT = previousRoot
+})
+
+describe("local connector catalog", () => {
+  test("does not report optional YAML connectors as required", () => {
+    scratch = mkdtempSync(join(tmpdir(), "neura-connector-catalog-"))
+    const slug = scratch.split(/[\\/]/).at(-1)!
+    const dir = join(scratch, slug, "assets", "connectors")
+    mkdirSync(dir, { recursive: true })
+    process.env.NEURA_PLUGIN_BUNDLE_ROOT = scratch
+    writeFileSync(join(dir, "connectors.yaml"), `version: 1
+connectors:
+  - id: explicit
+    required: true
+  - id: optional
+    required: false
+  - id: templated-enabled
+    required: " TRUE "
+  - id: templated-disabled
+    required: "false"
+  - id: blank
+    required: " "
+  - id: omitted
+  - id: unknown
+    required: "automatic"
+`)
+    expect(loadPluginConnectorCatalog(slug)?.connectors.map(({ id, required }) => [id, required]))
+      .toEqual([
+        ["explicit", true], ["optional", false], ["templated-enabled", true],
+        ["templated-disabled", false], ["blank", false], ["omitted", false], ["unknown", false],
+      ])
+  })
+})
