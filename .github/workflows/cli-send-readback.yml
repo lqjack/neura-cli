@@ -1,0 +1,36 @@
+name: CLI readback
+
+# On main, cover relevant same-repository PRs. On the stacked base, cover only #8.
+# Drop the stacked base and simplify the job condition after the parent lands.
+
+on:
+  pull_request:
+    branches: [main, 'dot/1217-cli-acknowledged-tracking-id']
+    paths:
+      - '.github/workflows/cli-send-readback.yml'
+      - 'src/lib/neura-cli/send-client.ts'
+      - 'src/lib/neura-cli/send-client.test.ts'
+      - 'bun.lock'
+      - 'package-lock.json'
+
+permissions:
+  contents: read
+
+jobs:
+  readback:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      (github.base_ref == 'main' || github.head_ref == 'dot/cli-7-compose-launcher-exit')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.5"
+      - name: Install lock-pinned CLI dependencies
+        run: bun install --frozen-lockfile --ignore-scripts
+      - name: Test CLI task readback on loopback
+        run: bun test src/lib/neura-cli/send-client.test.ts
