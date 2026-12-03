@@ -65,3 +65,22 @@ describe("local catalog document shape", () => {
     expect(catalog).toEqual({ version: "7", reference: "", connectors: [] })
   })
 })
+
+describe("local catalog entries", () => {
+  for (const [label, yaml] of [
+    ["scalar collection", "connectors: placeholder\n"],
+    ["mapping collection", "connectors: {first: fixture}\n"],
+    ["mixed null row", "connectors:\n  - id: retained\n  - null\n"],
+    ["scalar row", "connectors: [placeholder]\n"],
+    ["nested sequence row", "connectors: [[placeholder]]\n"],
+  ]) {
+    test(`does not report ${label} as a readable catalog`, () => {
+      expect(loadPluginConnectorCatalog(writeCatalog(yaml))).toBeNull()
+    })
+  }
+
+  test("preserves a legacy mapping without a connector collection", () => {
+    const catalog = loadPluginConnectorCatalog(writeCatalog("version: 7\nreference: legacy\n"))
+    expect(catalog).toEqual({ version: "7", reference: "legacy", connectors: [] })
+  })
+})

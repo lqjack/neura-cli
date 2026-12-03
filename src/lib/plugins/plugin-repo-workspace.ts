@@ -54,7 +54,11 @@ export function loadPluginConnectorCatalog(pluginSlug: string): PluginConnectorC
   const document = parseYamlCompat(readFileSync(file, "utf-8"))
   if (document == null || typeof document !== "object" || Array.isArray(document)) return null
   const parsed = document as Record<string, unknown>
-  const rows = (parsed.connectors ?? []) as Array<Record<string, unknown>>
+  const entries: unknown = parsed.connectors ?? []
+  if (!Array.isArray(entries) || entries.some((row) =>
+    row == null || typeof row !== "object" || Array.isArray(row)
+  )) return null
+  const rows = entries as Array<Record<string, unknown>>
   const catalog: PluginConnectorCatalog = {
     version: String(parsed.version ?? "1"),
     reference: String(parsed.reference ?? ""),
