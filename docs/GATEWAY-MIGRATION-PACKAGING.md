@@ -44,12 +44,14 @@ must match the fixture's exact JSON shape, so the smoke also proves the full
 dispatcher runs even if help uses a lightweight entry. Both commands run from
 an unrelated directory with an isolated home and no inherited credentials or
 gateway variables. Before launch, the POSIX smoke verifies the installed
-package manifest, npm symlink target and staged archive SHA-256. Require an
+package manifest, npm symlink target, staged archive SHA-256 and the installed
+bytes of `bin/neura.js` and `src/cli.ts` against their exact archive members
+(using `tar` with gzip and stdout support). This is not a whole-install comparison. Require an
 exit status of zero and an `installedCliSmoke: "passed"` receipt whose
 `name`, `version` and `digest` match the earlier pack receipt. Pack-only
 mode does not provide that receipt. Run
 `node --test tests/packaging-installed-identity.test.mjs` for synthetic
-path, identity and staged-byte controls without installing packages.
+path, identity and byte controls on an offline-installed synthetic package.
 No real connector is invoked; the gate does not publish, modify workflows or
 tags, or contact either gateway. These local checks do not prove registry
 provenance or network compatibility.

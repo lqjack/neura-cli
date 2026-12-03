@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // Verify the disposable offline installation before launching the bin.
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
@@ -24,5 +25,13 @@ if (launcher !== expected) {
 const digest = createHash('sha256').update(readFileSync(archive)).digest('hex');
 if (digest !== pack.digest) {
   throw Error('staged CLI archive does not match the pack receipt');
+}
+for (const entry of ['bin/neura.js', 'src/cli.ts']) {
+  const packedBytes = execFileSync('tar', ['-xOf', archive, 'package/' + entry]);
+  const installedPath = join(installedRoot, entry);
+  if (realpathSync(installedPath) !== installedPath ||
+      !packedBytes.equals(readFileSync(installedPath))) {
+    throw Error('installed CLI entry differs from the staged archive: ' + entry);
+  }
 }
 console.log(JSON.stringify({ name: manifest.name, version: manifest.version, digest }));
