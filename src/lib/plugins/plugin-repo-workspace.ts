@@ -51,8 +51,14 @@ export function loadPluginConnectorCatalog(pluginSlug: string): PluginConnectorC
   const file = path.join(pluginBundleRoot(slug), "assets", "connectors", "connectors.yaml")
   if (!existsSync(file)) return null
 
-  const parsed = parseYamlCompat(readFileSync(file, "utf-8")) as Record<string, unknown>
-  const rows = (parsed.connectors ?? []) as Array<Record<string, unknown>>
+  const document = parseYamlCompat(readFileSync(file, "utf-8"))
+  if (document == null || typeof document !== "object" || Array.isArray(document)) return null
+  const parsed = document as Record<string, unknown>
+  const entries: unknown = parsed.connectors ?? []
+  if (!Array.isArray(entries) || entries.some((row) =>
+    row == null || typeof row !== "object" || Array.isArray(row)
+  )) return null
+  const rows = entries as Array<Record<string, unknown>>
   const catalog: PluginConnectorCatalog = {
     version: String(parsed.version ?? "1"),
     reference: String(parsed.reference ?? ""),
@@ -60,7 +66,8 @@ export function loadPluginConnectorCatalog(pluginSlug: string): PluginConnectorC
       id: String(c.id),
       label: String(c.label ?? c.id),
       description: String(c.description ?? ""),
-      required: Boolean(c.required),
+      required: c.required === true ||
+        (typeof c.required === "string" && c.required.trim().toLowerCase() === "true"),
       mcpServer: c.mcp_server ? String(c.mcp_server) : undefined,
       requiredEnv: Array.isArray(c.required_env) ? c.required_env.map(String) : [],
       envSource: String(c.env_source ?? "optional"),
