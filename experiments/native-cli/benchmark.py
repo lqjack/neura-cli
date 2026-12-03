@@ -23,6 +23,8 @@ def fingerprint(path):
 
 
 SCHEDULE_SEED = 68
+WARMUP_SEED = 69
+WARMUP_ROUNDS = 5
 SCHEDULE_VERSION = "balanced-four-arm-v1"
 
 
@@ -114,9 +116,8 @@ def main():
                 raise RuntimeError(f"{name}: help differs from the pinned snapshot")
             return elapsed
 
-        for name in commands:
-            for _ in range(5):
-                run(name)
+        for name in measurement_order(commands, WARMUP_ROUNDS, seed=WARMUP_SEED):
+            run(name)
         samples = {name: [] for name in commands}
         for name in measurement_order(commands, cfg.n):
             samples[name].append(run(name))
@@ -128,6 +129,8 @@ def main():
             "platform": {"system": platform.system(), "machine": platform.machine()},
             "measured_input_sha256": measured_inputs,
             "measurement_schedule": {"algorithm": SCHEDULE_VERSION, "seed": SCHEDULE_SEED},
+            "warmup_schedule": {"algorithm": SCHEDULE_VERSION, "seed": WARMUP_SEED,
+                                "rounds_per_case": WARMUP_ROUNDS},
             "runs_per_case": cfg.n, "help_bytes": len(reference),
             "help_sha256": hashlib.sha256(reference).hexdigest(),
             "native_binary_bytes": native.stat().st_size,

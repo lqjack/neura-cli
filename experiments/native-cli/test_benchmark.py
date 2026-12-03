@@ -87,6 +87,17 @@ class BenchmarkPreflight(unittest.TestCase):
         for i in range(0, len(measured), 4):
             self.assertEqual(set(measured[i:i + 4]), {"wrapper", "direct", "light", "native"})
 
+    def test_actual_cli_interleaves_but_does_not_measure_warmups(self):
+        result, recorded = self.replay(record_order=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        names = ("wrapper", "direct", "light", "native")
+        self.assertEqual(recorded[:20], list(benchmark.measurement_order(names, 5, seed=69)))
+        self.assertEqual(recorded[20:], list(benchmark.measurement_order(names, 20, seed=68)))
+        report = json.loads(result.stdout)
+        self.assertEqual(report["warmup_schedule"],
+                         {"algorithm": "balanced-four-arm-v1", "seed": 69, "rounds_per_case": 5})
+        self.assertEqual(report["runs_per_case"], 20)
+
     def test_measurement_order_counterbalances_positions_and_previous_arm(self):
         names = ("wrapper", "direct", "light", "native")
         for invalid in (names[:3], names + ("fifth",), names[:3] + ("light",)):

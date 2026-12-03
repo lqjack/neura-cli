@@ -39,7 +39,9 @@ entry, the split TypeScript help module when present, and the package manifest.
 New measurements interleave all four arms once per round. Each complete
 four-round block counterbalances position and within-round immediate
 precedence; a partial block differs by at most one position count per arm.
-The receipt records the algorithm and seed. This limits schedule imbalance;
+The receipt records the algorithm and seed. Five untimed warm-up rounds use
+the same design with an independent seed, recorded separately. This limits
+schedule imbalance;
 it does not prove timing improvements or eliminate host noise. Historical
 receipts below retain their original methods and values.
 
