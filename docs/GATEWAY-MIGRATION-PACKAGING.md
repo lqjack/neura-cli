@@ -44,8 +44,9 @@ must match the fixture's exact JSON shape, so the smoke also proves the full
 dispatcher runs even if help uses a lightweight entry. Both commands run from
 an unrelated directory with an isolated home and no inherited credentials or
 gateway variables. Before launch, the POSIX smoke verifies the installed
-package manifest, npm symlink target, staged archive SHA-256 and the installed
-bytes of `package.json`, `bin/neura.js` and `src/cli.ts` against their exact archive members
+package manifest, npm symlink target and its executability, and staged archive
+SHA-256. It matches installed `package.json`, `bin/neura.js` and `src/cli.ts`
+bytes against their exact archive members
 (using `tar` with gzip and stdout support). This is not a whole-install comparison. Require an
 exit status of zero and an `installedCliSmoke: "passed"` receipt whose
 `name`, `version` and `digest` match the earlier pack receipt. Pack-only
