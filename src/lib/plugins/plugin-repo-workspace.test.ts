@@ -12,14 +12,19 @@ afterEach(() => {
   else process.env.NEURA_PLUGIN_BUNDLE_ROOT = previousRoot
 })
 
+function writeCatalog(yaml: string) {
+  scratch = mkdtempSync(join(tmpdir(), "neura-connector-catalog-"))
+  const slug = scratch.split(/[\\/]/).at(-1)!
+  const dir = join(scratch, slug, "assets", "connectors")
+  mkdirSync(dir, { recursive: true })
+  process.env.NEURA_PLUGIN_BUNDLE_ROOT = scratch
+  writeFileSync(join(dir, "connectors.yaml"), yaml)
+  return slug
+}
+
 describe("local connector catalog", () => {
   test("does not report optional YAML connectors as required", () => {
-    scratch = mkdtempSync(join(tmpdir(), "neura-connector-catalog-"))
-    const slug = scratch.split(/[\\/]/).at(-1)!
-    const dir = join(scratch, slug, "assets", "connectors")
-    mkdirSync(dir, { recursive: true })
-    process.env.NEURA_PLUGIN_BUNDLE_ROOT = scratch
-    writeFileSync(join(dir, "connectors.yaml"), `version: 1
+    const slug = writeCatalog(`version: 1
 connectors:
   - id: explicit
     required: true
@@ -40,5 +45,23 @@ connectors:
         ["explicit", true], ["optional", false], ["templated-enabled", true],
         ["templated-disabled", false], ["blank", false], ["omitted", false], ["unknown", false],
       ])
+  })
+})
+
+describe("local catalog document shape", () => {
+  for (const [label, yaml] of [
+    ["zero-byte file", ""],
+    ["comments-only file", "# not configured\n"],
+    ["scalar", "unused placeholder\n"],
+    ["sequence", "- unused placeholder\n"],
+  ]) {
+    test(`does not treat ${label} as a readable catalog`, () => {
+      expect(loadPluginConnectorCatalog(writeCatalog(yaml))).toBeNull()
+    })
+  }
+
+  test("preserves a readable explicitly empty catalog", () => {
+    const catalog = loadPluginConnectorCatalog(writeCatalog("version: 7\nconnectors: []\n"))
+    expect(catalog).toEqual({ version: "7", reference: "", connectors: [] })
   })
 })
