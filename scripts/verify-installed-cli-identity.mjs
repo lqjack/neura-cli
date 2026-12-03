@@ -2,7 +2,7 @@
 // Verify the disposable offline installation before launching the bin.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFileSync, realpathSync } from 'node:fs';
+import { accessSync, constants, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 
 const [prefix, archive, rawPackReceipt] = process.argv.slice(2);
@@ -21,6 +21,11 @@ const expected = join(installedRoot, 'bin', 'neura.js');
 const launcher = realpathSync(join(prefix, 'node_modules', '.bin', 'neura'));
 if (launcher !== expected) {
   throw Error('installed neura launcher does not resolve to the packed CLI entry');
+}
+try {
+  accessSync(launcher, constants.X_OK);
+} catch (cause) {
+  throw Error('installed neura launcher is not executable', { cause });
 }
 const digest = createHash('sha256').update(readFileSync(archive)).digest('hex');
 if (digest !== pack.digest) {
