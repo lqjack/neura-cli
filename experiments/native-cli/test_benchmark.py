@@ -16,9 +16,11 @@ HELP_SHA256 = "63ac9e24f850994f8a652353384aa147e6ea52b7dda455ffd741bff8e9fc29f0"
 
 @unittest.skipUnless(os.name == "posix", "POSIX executable stand-ins")
 class BenchmarkPreflight(unittest.TestCase):
-    def replay(self, *, empty=False, wrong_bun=False, alias=None, alias_pair=("node", "bun"), variant="a", missing_entry=False, mutate=False):
+    def replay(self, *, empty=False, wrong_bun=False, alias=None, alias_pair=("node", "bun"), variant="a", missing_entry=False, mutate=False, help_module=None, mutate_help_module=False):
         with tempfile.TemporaryDirectory() as root:
             scratch = Path(root)
+            packaged = scratch / "pkg"
+            helper = packaged / "src" / "cli-help.ts"
             stdout = (
                 ":\n" if empty else f"cat {shlex.quote(str(HERE / 'src/help.txt'))}\n"
             )
@@ -27,6 +29,8 @@ class BenchmarkPreflight(unittest.TestCase):
                 body = "#!/bin/sh\n" + stdout + (f"# native {variant}\n" if name == "native" else "")
                 if name == "native" and mutate:
                     body += 'printf "# changed\\n" >> "$0"\n'
+                if name == "native" and mutate_help_module:
+                    body += f'printf "# changed\\n" >> {shlex.quote(str(helper))}\n'
                 executable.write_text(body, encoding="utf-8")
                 executable.chmod(0o700)
             if alias and alias != "direct":
@@ -38,7 +42,6 @@ class BenchmarkPreflight(unittest.TestCase):
                     os.link(original, link)
                 else:
                     raise AssertionError("unknown fixture alias")
-            packaged = scratch / "pkg"
             packaged.mkdir()
             for path, source in {
                 "package.json": '{"version": "0.1.2"}\n',
@@ -50,6 +53,8 @@ class BenchmarkPreflight(unittest.TestCase):
                 file = packaged / path
                 file.parent.mkdir(parents=True, exist_ok=True)
                 file.write_text(source, encoding="utf-8")
+            if help_module is not None:
+                helper.write_text(help_module, encoding="utf-8")
             return subprocess.run(
                 [sys.executable, str(HERE / "benchmark.py"),
                  "--node", str(scratch / "node"),
@@ -85,6 +90,22 @@ class BenchmarkPreflight(unittest.TestCase):
                              hashlib.sha256(f"// dispatch {variant}\n".encode()).hexdigest())
         self.assertNotEqual(reports["a"]["measured_input_sha256"]["native_executable"],
                             reports["b"]["measured_input_sha256"]["native_executable"])
+
+    def test_split_help_module_is_fingerprinted_only_when_present(self):
+        for source in ("// split help build a\n", "// split help build b\n"):
+            with self.subTest(source=source):
+                result = self.replay(help_module=source)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                report = json.loads(result.stdout)
+                self.assertEqual(report["help_sha256"], HELP_SHA256)
+                self.assertEqual(report["measured_input_sha256"]["typescript_help_module"],
+                                 hashlib.sha256(source.encode()).hexdigest())
+
+    def test_help_module_changed_during_sampling_produces_no_receipt(self):
+        result = self.replay(help_module="// original helper\n", mutate_help_module=True)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("benchmark inputs changed: typescript_help_module", result.stderr)
 
     def test_missing_measured_entry_produces_no_receipt(self):
         result = self.replay(missing_entry=True)

@@ -64,11 +64,15 @@ def main():
             "npm_launcher": pkg / "bin/neura.js",
             "typescript_entry": pkg / "src/cli.ts",
             "package_manifest": pkg / "package.json",
+            # The split fast path imports this module; historical eager layouts lack it.
+            "typescript_help_module": pkg / "src/cli-help.ts",
         }
 
         def fingerprint_inputs():
             result = {}
             for name, path in input_paths.items():
+                if name == "typescript_help_module" and not path.exists() and not path.is_symlink():
+                    continue
                 if not path.is_file():
                     args.error(f"cannot fingerprint benchmark input {name}: expected a regular file")
                 try:
@@ -98,7 +102,7 @@ def main():
         for name in order:
             samples[name].append(run(name))
         after = fingerprint_inputs()
-        changed = [name for name in measured_inputs if measured_inputs[name] != after[name]]
+        changed = [name for name in input_paths if measured_inputs.get(name) != after.get(name)]
         if changed:
             args.error("benchmark inputs changed: " + ", ".join(changed))
         print(json.dumps({

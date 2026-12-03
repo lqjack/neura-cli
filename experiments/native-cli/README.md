@@ -35,7 +35,8 @@ with offline stand-ins (no timing assertions).
 
 The portable report fingerprints the files supplied to the timed commands:
 the Node, Bun and native executables, installed Node launcher and TypeScript
-entry, and the package manifest. Hashes are captured before warm-up and
+entry, the split TypeScript help module when present, and the package manifest.
+Hashes are captured before warm-up and
 checked again after sampling, outside the timed windows. Missing or
 unreadable inputs and observed changes suppress the result. The report also
 records the host OS and machine architecture. Keep the checkout and install
