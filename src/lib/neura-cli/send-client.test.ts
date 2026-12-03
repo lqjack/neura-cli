@@ -219,3 +219,49 @@ describe("task ID in a successful poll response", () => {
     })
   }
 })
+
+describe("optional terminal report text on status readback", () => {
+  const taskId = "fixture/report-text"
+  const fullReport = "The synthetic support report includes the original issue and the documented resolution."
+  for (const [label, fields, invalid] of [
+    ["non-text final report", { status: "completed", finalReport: { summary: "fixture" } }, "finalReport"],
+    ["non-text error message", { status: "failed", errorMessage: 42 }, "errorMessage"],
+    ["explicitly absent text", { status: "completed", finalReport: null, errorMessage: null }, undefined],
+    ["readable terminal text", { status: "completed", finalReport: fullReport }, undefined],
+  ] as const) {
+    test(label, async () => {
+      const requests: string[] = []
+      const states: unknown[] = []
+      const server = Bun.serve({
+        hostname: "127.0.0.1",
+        port: 0,
+        async fetch(request) {
+          requests.push(`${request.method} ${new URL(request.url).pathname}`)
+          if (request.method === "POST") {
+            await request.text()
+            return Response.json({ taskId, status: "queued" }, { status: 202 })
+          }
+          return Response.json({ taskId, done: true, ...fields })
+        },
+      })
+      try {
+        const tracked = runSendMessage("fixture", { serverUrl: server.url.origin, timeoutMs: 5_000,
+          onStatus: state => states.push(state) })
+        if (invalid) {
+          await expect(tracked).rejects.toMatchObject({
+            name: "CliTaskTrackingError", taskId,
+            cause: expect.objectContaining({ message: `Invalid poll response: expected ${invalid} to be a string or null` }),
+          })
+          expect(states).toEqual([])
+        } else {
+          const reply = await tracked
+          expect(reply.result).toEqual({ taskId, done: true, ...fields })
+          expect(states).toEqual([reply.result])
+        }
+        expect(requests).toEqual(["POST /api/cli/send", "GET /api/cli/tasks/fixture%2Freport-text"])
+      } finally {
+        server.stop(true)
+      }
+    })
+  }
+})

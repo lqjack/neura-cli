@@ -182,6 +182,11 @@ export async function pollCliTask(
   if (typeof r.data.status !== "string" || !r.data.status.trim()) {
     throw new Error("Invalid poll response: expected nonempty status")
   }
+  for (const field of ["finalReport", "errorMessage"] as const) {
+    if (r.data[field] != null && typeof r.data[field] !== "string") {
+      throw new Error(`Invalid poll response: expected ${field} to be a string or null`)
+    }
+  }
   return r.data
 }
 
