@@ -84,3 +84,23 @@ describe("local catalog entries", () => {
     expect(catalog).toEqual({ version: "7", reference: "legacy", connectors: [] })
   })
 })
+
+describe("catalog row identity", () => {
+  for (const [label, row] of [
+    ["omitted ID", "  - label: stub"],
+    ["null ID", "  - id:"],
+    ["blank ID", '  - id: "  "'],
+    ["mapping ID", "  - id: {name: stub}"],
+    ["boolean ID", "  - id: false"],
+  ]) {
+    test(`does not treat a catalog with a ${label} as readable`, () => {
+      const catalog = loadPluginConnectorCatalog(writeCatalog(`connectors:\n  - id: retained\n${row}\n`))
+      expect(catalog).toBeNull()
+    })
+  }
+
+  test("preserves exact string and legacy finite numeric IDs", () => {
+    const catalog = loadPluginConnectorCatalog(writeCatalog('connectors: [{id: "007"}, {id: 0}]\n'))
+    expect(catalog?.connectors.map(({ id, label }) => [id, label])).toEqual([["007", "007"], ["0", "0"]])
+  })
+})
