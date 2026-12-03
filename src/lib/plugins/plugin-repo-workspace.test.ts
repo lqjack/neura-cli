@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
+import { spawnSync } from "node:child_process"
+import { fileURLToPath } from "node:url"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -103,4 +105,27 @@ describe("catalog row identity", () => {
     const catalog = loadPluginConnectorCatalog(writeCatalog('connectors: [{id: "007"}, {id: 0}]\n'))
     expect(catalog?.connectors.map(({ id, label }) => [id, label])).toEqual([["007", "007"], ["0", "0"]])
   })
+})
+
+
+test("an incomplete local catalog is unavailable in JSON and text without caching the error", () => {
+  const slug = writeCatalog("connectors: [\n")
+  const entry = fileURLToPath(new URL("../../cli.ts", import.meta.url))
+  const json = spawnSync(process.execPath, [entry, "connector", "list", "--plugin", slug, "--json"],
+    { encoding: "utf8", timeout: 10_000 })
+  expect(json.error).toBeUndefined()
+  expect(json.status).toBe(0)
+  expect(json.stdout).toBe("null\n")
+
+  const text = spawnSync(process.execPath, [entry, "connector", "list", "--plugin", slug],
+    { encoding: "utf8", timeout: 10_000 })
+  expect(text.error).toBeUndefined()
+  expect(text.status).toBe(0)
+  expect(text.stderr).toContain(`(no assets/connectors/connectors.yaml for ${slug})`)
+
+  expect(loadPluginConnectorCatalog(slug)).toBeNull()
+  writeFileSync(join(scratch!, slug, "assets", "connectors", "connectors.yaml"),
+    'connectors: [{id: "recovered", required: "false"}]\n')
+  expect(loadPluginConnectorCatalog(slug)?.connectors.map(({ id, required }) => [id, required]))
+    .toEqual([["recovered", false]])
 })

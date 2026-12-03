@@ -51,7 +51,17 @@ export function loadPluginConnectorCatalog(pluginSlug: string): PluginConnectorC
   const file = path.join(pluginBundleRoot(slug), "assets", "connectors", "connectors.yaml")
   if (!existsSync(file)) return null
 
-  const document = parseYamlCompat(readFileSync(file, "utf-8"))
+  const raw = readFileSync(file, "utf-8")
+  let document: unknown
+  try {
+    document = parseYamlCompat(raw)
+  } catch (error) {
+    // Bun reports syntax failures as SyntaxError; the Node fallback uses YAMLParseError.
+    if (error instanceof SyntaxError || (error instanceof Error && error.name === "YAMLParseError")) {
+      return null
+    }
+    throw error
+  }
   if (document == null || typeof document !== "object" || Array.isArray(document)) return null
   const parsed = document as Record<string, unknown>
   const entries: unknown = parsed.connectors ?? []
