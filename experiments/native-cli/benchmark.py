@@ -22,6 +22,27 @@ def fingerprint(path):
     return digest.hexdigest()
 
 
+SCHEDULE_SEED = 68
+SCHEDULE_VERSION = "balanced-four-arm-v1"
+
+
+def measurement_order(names, rounds, *, seed=SCHEDULE_SEED):
+    """One of every arm per round, with balanced positions over four rounds."""
+    rng = random.Random(seed)
+    names = list(names)
+    if len(names) != 4 or len(set(names)) != 4:
+        raise ValueError("measurement schedule needs exactly four distinct arms")
+    # Four-arm Williams design: each directed within-round adjacency appears
+    # once per complete block, in addition to balancing the four positions.
+    offsets = (0, 1, 3, 2)
+    for start in range(0, rounds, 4):
+        rng.shuffle(names)
+        shifts = list(range(4))
+        rng.shuffle(shifts)
+        for shift in shifts[:min(4, rounds - start)]:
+            yield from (names[(offset + shift) % 4] for offset in offsets)
+
+
 def main():
     args = argparse.ArgumentParser(description=__doc__)
     for flag in ("node", "bun", "native", "packaged"):
@@ -97,9 +118,7 @@ def main():
             for _ in range(5):
                 run(name)
         samples = {name: [] for name in commands}
-        order = list(commands) * cfg.n
-        random.Random(68).shuffle(order)
-        for name in order:
+        for name in measurement_order(commands, cfg.n):
             samples[name].append(run(name))
         after = fingerprint_inputs()
         changed = [name for name in input_paths if measured_inputs.get(name) != after.get(name)]
@@ -108,6 +127,7 @@ def main():
         print(json.dumps({
             "platform": {"system": platform.system(), "machine": platform.machine()},
             "measured_input_sha256": measured_inputs,
+            "measurement_schedule": {"algorithm": SCHEDULE_VERSION, "seed": SCHEDULE_SEED},
             "runs_per_case": cfg.n, "help_bytes": len(reference),
             "help_sha256": hashlib.sha256(reference).hexdigest(),
             "native_binary_bytes": native.stat().st_size,

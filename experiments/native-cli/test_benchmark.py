@@ -1,4 +1,5 @@
 """Offline acceptance for the measurement preflight; no timing assertions."""
+from collections import Counter
 import hashlib
 import json
 import os
@@ -9,6 +10,8 @@ import sys
 import tempfile
 import unittest
 
+import benchmark
+
 
 HERE = Path(__file__).resolve().parent
 HELP_SHA256 = "63ac9e24f850994f8a652353384aa147e6ea52b7dda455ffd741bff8e9fc29f0"
@@ -16,17 +19,25 @@ HELP_SHA256 = "63ac9e24f850994f8a652353384aa147e6ea52b7dda455ffd741bff8e9fc29f0"
 
 @unittest.skipUnless(os.name == "posix", "POSIX executable stand-ins")
 class BenchmarkPreflight(unittest.TestCase):
-    def replay(self, *, empty=False, wrong_bun=False, alias=None, alias_pair=("node", "bun"), variant="a", missing_entry=False, mutate=False, help_module=None, mutate_help_module=False):
+    def replay(self, *, empty=False, wrong_bun=False, alias=None, alias_pair=("node", "bun"), variant="a", missing_entry=False, mutate=False, help_module=None, mutate_help_module=False, record_order=False):
         with tempfile.TemporaryDirectory() as root:
             scratch = Path(root)
             packaged = scratch / "pkg"
             helper = packaged / "src" / "cli-help.ts"
+            order_log = scratch / "order.log"
             stdout = (
                 ":\n" if empty else f"cat {shlex.quote(str(HERE / 'src/help.txt'))}\n"
             )
             for name in ("node", "bun", "native", "other-bun"):
                 executable = scratch / name
                 body = "#!/bin/sh\n" + stdout + (f"# native {variant}\n" if name == "native" else "")
+                if record_order:
+                    label = {"node": "wrapper", "native": "native", "other-bun": "other"}.get(name)
+                    record = (
+                        f'printf "%s\\n" {label}' if label else
+                        'case "$1" in *help-control.ts) echo light;; *) echo direct;; esac'
+                    )
+                    body += f'{{ {record}; }} >> {shlex.quote(str(order_log))}\n'
                 if name == "native" and mutate:
                     body += 'printf "# changed\\n" >> "$0"\n'
                 if name == "native" and mutate_help_module:
@@ -55,7 +66,7 @@ class BenchmarkPreflight(unittest.TestCase):
                 file.write_text(source, encoding="utf-8")
             if help_module is not None:
                 helper.write_text(help_module, encoding="utf-8")
-            return subprocess.run(
+            result = subprocess.run(
                 [sys.executable, str(HERE / "benchmark.py"),
                  "--node", str(scratch / "node"),
                  "--bun", str(scratch / ("other-bun" if wrong_bun else "bun")),
@@ -64,12 +75,47 @@ class BenchmarkPreflight(unittest.TestCase):
                 capture_output=True, text=True, timeout=10,
             )
 
+            if record_order:
+                return result, order_log.read_text(encoding="utf-8").splitlines()
+            return result
+
+    def test_actual_cli_runs_each_arm_once_per_measured_round(self):
+        result, recorded = self.replay(record_order=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(recorded), 20 + 20 * 4)
+        measured = recorded[20:]  # Four arms, five warmups each.
+        for i in range(0, len(measured), 4):
+            self.assertEqual(set(measured[i:i + 4]), {"wrapper", "direct", "light", "native"})
+
+    def test_measurement_order_counterbalances_positions_and_previous_arm(self):
+        names = ("wrapper", "direct", "light", "native")
+        for invalid in (names[:3], names + ("fifth",), names[:3] + ("light",)):
+            with self.assertRaises(ValueError):
+                list(benchmark.measurement_order(invalid, 20))
+        for size in (20, 21, 22, 23, 60, 300):
+            with self.subTest(size=size):
+                order = list(benchmark.measurement_order(names, size))
+                self.assertEqual(order, list(benchmark.measurement_order(names, size)))
+                self.assertEqual(len(order), size * 4)
+                rounds = [order[i:i + 4] for i in range(0, len(order), 4)]
+                self.assertTrue(all(set(row) == set(names) for row in rounds))
+                self.assertEqual(Counter(order), dict.fromkeys(names, size))
+                for position in range(4):
+                    counts = Counter(row[position] for row in rounds)
+                    self.assertLessEqual(max(counts.values()) - min(counts.values()), 1)
+                for start in range(0, size - size % 4, 4):
+                    block = rounds[start:start + 4]
+                    expected = {(a, b): 1 for a in names for b in names if a != b}
+                    self.assertEqual(Counter(pair for row in block for pair in zip(row, row[1:])), expected)
+
     def test_exact_help_emits_digest(self):
         result = self.replay()
         self.assertEqual(result.returncode, 0, result.stderr)
         report = json.loads(result.stdout)
         self.assertEqual(report["help_sha256"], HELP_SHA256)
         self.assertEqual(report["help_bytes"], 3251)
+        self.assertEqual(report["measurement_schedule"],
+                         {"algorithm": "balanced-four-arm-v1", "seed": 68})
 
     def test_same_help_and_version_can_have_different_measured_inputs(self):
         reports = {}
