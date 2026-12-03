@@ -51,7 +51,7 @@ done
 filename="$(node -p 'require(process.argv[1])[0].filename' "$scratch/one/result.json")"
 case "$filename" in neuradesk-cli-*.tgz) ;; *) echo 'Unexpected npm archive name' >&2; exit 1;; esac
 cmp -- "$scratch/one/$filename" "$scratch/two/$filename"
-node - "$scratch/one/result.json" "$scratch/one/$filename" <<'JS'
+pack_receipt="$(node - "$scratch/one/result.json" "$scratch/one/$filename" <<'JS'
 const [manifest, archive] = process.argv.slice(2);
 const fs = require('node:fs'), crypto = require('node:crypto');
 const [p] = JSON.parse(fs.readFileSync(manifest, 'utf8'));
@@ -65,6 +65,8 @@ for (const path of ['package.json','.env.example','CONTRIBUTING.md','bin/neura.j
 const digest = crypto.createHash('sha256').update(fs.readFileSync(archive)).digest('hex');
 console.log(JSON.stringify({ name: p.name, version: p.version, digest, files: p.files.length }));
 JS
+)"
+printf '%s\n' "$pack_receipt"
 
 if [ "$smoke" = true ]; then
   mkdir "$scratch/home" "$scratch/install"
@@ -85,6 +87,8 @@ YAML
     env -i PATH="$PATH" HOME="$scratch/home" npm_config_cache="$scratch/cache" \
       npm --prefix "$scratch/install" install --offline --ignore-scripts --no-audit --no-fund \
       --no-package-lock "$scratch/one/$filename" "${dependency_archives[@]}" >&2
+    node "$repo/scripts/verify-installed-cli-identity.mjs" "$scratch/install" \
+      "$scratch/one/$filename" "$pack_receipt" >"$scratch/install-identity.json"
     env -i PATH="$PATH" HOME="$scratch/home" "$scratch/install/node_modules/.bin/neura" help >"$scratch/help.txt"
     # Help may bypass the full dispatcher. Exercise a real local YAML catalog.
     env -i PATH="$PATH" HOME="$scratch/home" NEURA_PLUGIN_BUNDLE_ROOT="$scratch/plugin bundles" \
@@ -108,5 +112,5 @@ assert.deepEqual(JSON.parse(fs.readFileSync(process.argv[2], 'utf8')), {
   }],
 });
 JS
-  printf '%s\n' '{"installedCliSmoke":"passed"}'
+  node -p 'JSON.stringify({installedCliSmoke:"passed", ...require(process.argv[1])})' "$scratch/install-identity.json"
 fi
