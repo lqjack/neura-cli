@@ -41,7 +41,10 @@ unreadable inputs and observed changes suppress the result. The report also
 records the host OS and machine architecture. Keep the checkout and install
 immutable for the run; matching before/after hashes cannot rule out a
 transient replacement. These are selected file fingerprints, not a digest of
-the entire installation or verification of build provenance.
+the entire installation or verification of build provenance. The three executable
+arguments must refer to different filesystem objects, including after resolving
+symlinks and detecting hardlinks. Distinct files, even byte-for-byte copies,
+can still be stand-ins or wrappers; this check cannot prove Rust build provenance.
 
 For any new comparison, also retain the exact source commit or composition,
 the SHA-256 of the npm archive actually used for the offline install, and the

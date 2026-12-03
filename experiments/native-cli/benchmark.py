@@ -49,8 +49,13 @@ def main():
         wrapped_bun = shutil.which("bun", path=env["PATH"])
         if wrapped_bun is None or not bun.samefile(wrapped_bun):
             args.error("wrapper PATH does not resolve bun to the same file as --bun")
-        if node.is_file() and node.samefile(bun):
-            args.error("--node and --bun must name different executables")
+        for left, left_path, right, right_path in (
+            ("node", node, "bun", bun),
+            ("node", node, "native", native),
+            ("bun", bun, "native", native),
+        ):
+            if left_path.is_file() and right_path.is_file() and left_path.samefile(right_path):
+                args.error(f"--{left} and --{right} must name different executables")
 
         input_paths = {
             "node_executable": node,

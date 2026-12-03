@@ -16,7 +16,7 @@ HELP_SHA256 = "63ac9e24f850994f8a652353384aa147e6ea52b7dda455ffd741bff8e9fc29f0"
 
 @unittest.skipUnless(os.name == "posix", "POSIX executable stand-ins")
 class BenchmarkPreflight(unittest.TestCase):
-    def replay(self, *, empty=False, wrong_bun=False, alias=None, variant="a", missing_entry=False, mutate=False):
+    def replay(self, *, empty=False, wrong_bun=False, alias=None, alias_pair=("node", "bun"), variant="a", missing_entry=False, mutate=False):
         with tempfile.TemporaryDirectory() as root:
             scratch = Path(root)
             stdout = (
@@ -29,13 +29,15 @@ class BenchmarkPreflight(unittest.TestCase):
                     body += 'printf "# changed\\n" >> "$0"\n'
                 executable.write_text(body, encoding="utf-8")
                 executable.chmod(0o700)
-            if alias:
-                node = scratch / "node"
-                node.unlink()
+            if alias and alias != "direct":
+                link, original = (scratch / name for name in alias_pair)
+                link.unlink()
                 if alias == "symlink":
-                    node.symlink_to(scratch / "bun")
+                    link.symlink_to(original)
+                elif alias == "hardlink":
+                    os.link(original, link)
                 else:
-                    os.link(scratch / "bun", node)
+                    raise AssertionError("unknown fixture alias")
             packaged = scratch / "pkg"
             packaged.mkdir()
             for path, source in {
@@ -52,7 +54,7 @@ class BenchmarkPreflight(unittest.TestCase):
                 [sys.executable, str(HERE / "benchmark.py"),
                  "--node", str(scratch / "node"),
                  "--bun", str(scratch / ("other-bun" if wrong_bun else "bun")),
-                 "--native", str(scratch / "native"),
+                 "--native", str(scratch / ("native" if alias != "direct" else alias_pair[1])),
                  "--packaged", str(packaged), "--n", "20"],
                 capture_output=True, text=True, timeout=10,
             )
@@ -115,6 +117,15 @@ class BenchmarkPreflight(unittest.TestCase):
                 self.assertEqual(result.returncode, 2, result.stderr)
                 self.assertEqual(result.stdout, "")
                 self.assertIn("--node and --bun must name different executables", result.stderr)
+
+    def test_native_must_not_alias_node_or_bun(self):
+        for runtime in ("node", "bun"):
+            for alias in ("direct", "symlink", "hardlink"):
+                with self.subTest(runtime=runtime, alias=alias):
+                    result = self.replay(alias=alias, alias_pair=("native", runtime))
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertEqual(result.stdout, "")
+                    self.assertIn(f"--{runtime} and --native must name different executables", result.stderr)
 
 
 if __name__ == "__main__":
