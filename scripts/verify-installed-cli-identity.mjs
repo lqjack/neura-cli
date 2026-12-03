@@ -26,7 +26,7 @@ const digest = createHash('sha256').update(readFileSync(archive)).digest('hex');
 if (digest !== pack.digest) {
   throw Error('staged CLI archive does not match the pack receipt');
 }
-for (const entry of ['bin/neura.js', 'src/cli.ts']) {
+for (const entry of ['package.json', 'bin/neura.js', 'src/cli.ts']) {
   const packedBytes = execFileSync('tar', ['-xOf', archive, 'package/' + entry]);
   const installedPath = join(installedRoot, entry);
   if (realpathSync(installedPath) !== installedPath ||
