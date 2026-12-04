@@ -270,3 +270,64 @@ describe("optional terminal report text on status readback", () => {
     })
   }
 })
+
+describe("legacy Desk status and done agreement", () => {
+  const taskId = "fixture/legacy-status"
+  for (const [status, done, invalid, keepPolling] of [
+    ["running", true, true, false],
+    ["completed", false, true, false],
+    ["failed", false, true, false],
+    ["partial_success", false, true, false],
+    ["awaiting_approval", true, true, false],
+    ["pending_review", true, true, false],
+    ["completed", true, false, false],
+    ["failed", true, false, false],
+    ["partial_success", true, false, false],
+    ["awaiting_approval", false, false, false],
+    ["pending_review", false, false, false],
+    ["queued", false, false, true],
+  ] as const) {
+    test(`${status}/${done}`, async () => {
+      const calls: string[] = []
+      const updates: string[] = []
+      let reads = 0
+      const server = Bun.serve({
+        hostname: "127.0.0.1", port: 0,
+        fetch(request) {
+          const path = new URL(request.url).pathname
+          calls.push(`${request.method} ${path}`)
+          if (request.method === "POST" && path === "/api/cli/send") {
+            return Response.json({ taskId, status: "queued" }, { status: 202 })
+          }
+          if (request.method !== "GET" || path !== "/api/cli/tasks/fixture%2Flegacy-status") {
+            return new Response(null, { status: 404 })
+          }
+          return Response.json(++reads === 1 ? { taskId, status, done } :
+            { taskId, status: "completed", done: true })
+        },
+      })
+      try {
+        const pending = runSendMessage("fixture", {
+          serverUrl: server.url.origin, timeoutMs: 2_000, pollMs: 1,
+          onStatus: snapshot => updates.push(snapshot.status),
+        })
+        if (invalid) {
+          await expect(pending).rejects.toMatchObject({
+            name: "CliTaskTrackingError", taskId,
+            cause: expect.objectContaining({ message: "Invalid poll response: done flag contradicts legacy task status" }),
+          })
+          expect(updates).toEqual([])
+        } else {
+          expect((await pending).result).toEqual({
+            taskId, status: keepPolling ? "completed" : status, done: keepPolling || done,
+          })
+          expect(updates).toEqual(keepPolling ? [status, "completed"] : [status])
+        }
+        const get = "GET /api/cli/tasks/fixture%2Flegacy-status"
+        expect(calls).toEqual(keepPolling ? ["POST /api/cli/send", get, get] : ["POST /api/cli/send", get])
+      } finally {
+        server.stop(true)
+      }
+    })
+  }
+})
