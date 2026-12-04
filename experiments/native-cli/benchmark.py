@@ -89,12 +89,13 @@ def main():
             "package_manifest": pkg / "package.json",
             # The split fast path imports this module; historical eager layouts lack it.
             "typescript_help_module": pkg / "src/cli-help.ts",
+            "typescript_help_branding": pkg / "src/lib/neura/branding.ts",
         }
 
         def fingerprint_inputs():
             result = {}
             for name, path in input_paths.items():
-                if name == "typescript_help_module" and not path.exists() and not path.is_symlink():
+                if name in {"typescript_help_module", "typescript_help_branding"} and not path.exists() and not path.is_symlink():
                     continue
                 if not path.is_file():
                     args.error(f"cannot fingerprint benchmark input {name}: expected a regular file")

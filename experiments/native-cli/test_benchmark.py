@@ -19,11 +19,12 @@ HELP_SHA256 = "63ac9e24f850994f8a652353384aa147e6ea52b7dda455ffd741bff8e9fc29f0"
 
 @unittest.skipUnless(os.name == "posix", "POSIX executable stand-ins")
 class BenchmarkPreflight(unittest.TestCase):
-    def replay(self, *, empty=False, wrong_bun=False, alias=None, alias_pair=("node", "bun"), variant="a", missing_entry=False, mutate=False, help_module=None, mutate_help_module=False, record_order=False):
+    def replay(self, *, empty=False, wrong_bun=False, alias=None, alias_pair=("node", "bun"), variant="a", missing_entry=False, mutate=False, help_module=None, mutate_help_module=False, branding=None, mutate_branding=False, record_order=False):
         with tempfile.TemporaryDirectory() as root:
             scratch = Path(root)
             packaged = scratch / "pkg"
             helper = packaged / "src" / "cli-help.ts"
+            brand = packaged / "src/lib/neura/branding.ts"
             order_log = scratch / "order.log"
             stdout = (
                 ":\n" if empty else f"cat {shlex.quote(str(HERE / 'src/help.txt'))}\n"
@@ -42,6 +43,8 @@ class BenchmarkPreflight(unittest.TestCase):
                     body += 'printf "# changed\\n" >> "$0"\n'
                 if name == "native" and mutate_help_module:
                     body += f'printf "# changed\\n" >> {shlex.quote(str(helper))}\n'
+                if name == "native" and mutate_branding:
+                    body += f'printf "# changed\\n" >> {shlex.quote(str(brand))}\n'
                 executable.write_text(body, encoding="utf-8")
                 executable.chmod(0o700)
             if alias and alias != "direct":
@@ -66,6 +69,9 @@ class BenchmarkPreflight(unittest.TestCase):
                 file.write_text(source, encoding="utf-8")
             if help_module is not None:
                 helper.write_text(help_module, encoding="utf-8")
+            if branding is not None:
+                brand.parent.mkdir(parents=True)
+                brand.write_text(branding, encoding="utf-8")
             result = subprocess.run(
                 [sys.executable, str(HERE / "benchmark.py"),
                  "--node", str(scratch / "node"),
@@ -163,6 +169,25 @@ class BenchmarkPreflight(unittest.TestCase):
         self.assertEqual(result.returncode, 2, result.stderr)
         self.assertEqual(result.stdout, "")
         self.assertIn("benchmark inputs changed: typescript_help_module", result.stderr)
+
+    def test_same_output_retains_distinct_branding_digests(self):
+        inputs = []
+        for content in ("// branding a\n", "// branding b\n"):
+            result = self.replay(help_module="// split helper\n", branding=content)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            report = json.loads(result.stdout)
+            self.assertEqual(report["help_sha256"], HELP_SHA256)
+            digest = report["measured_input_sha256"].get("typescript_help_branding")
+            self.assertEqual(digest, hashlib.sha256(content.encode()).hexdigest())
+            inputs.append(digest)
+        self.assertNotEqual(*inputs)
+
+    def test_branding_changed_during_sampling_produces_no_receipt(self):
+        result = self.replay(help_module="// split helper\n", branding="// original branding\n",
+                             mutate_branding=True)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("benchmark inputs changed: typescript_help_branding", result.stderr)
 
     def test_missing_measured_entry_produces_no_receipt(self):
         result = self.replay(missing_entry=True)
