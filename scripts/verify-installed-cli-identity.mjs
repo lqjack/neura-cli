@@ -39,4 +39,9 @@ try {
 } catch (error) {
   throw Error('installed neura launcher is not executable', { cause: error });
 }
+// npm's POSIX bin link needs the interpreter line in addition to execute access.
+const interpreter = Buffer.from('#!/usr/bin/env node\n');
+if (!readFileSync(launcher).subarray(0, interpreter.length).equals(interpreter)) {
+  throw Error('installed neura launcher is missing its Node interpreter line');
+}
 console.log(JSON.stringify({ name: manifest.name, version: manifest.version, digest }));
