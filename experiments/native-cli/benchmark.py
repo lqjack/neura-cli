@@ -45,6 +45,21 @@ def measurement_order(names, rounds, *, seed=SCHEDULE_SEED):
             yield from (names[(offset + shift) % 4] for offset in offsets)
 
 
+def paired_summary(baseline, rust_native):
+    """Compare one baseline and one native observation from each round."""
+    if not baseline or len(baseline) != len(rust_native):
+        raise ValueError("paired timing vectors must have the same nonzero length")
+    deltas = [base - native for base, native in zip(baseline, rust_native, strict=True)]
+    return {
+        "pairs": len(deltas),
+        "p50_delta_ms": round(statistics.median(deltas), 2),
+        "p95_delta_ms": round(sorted(deltas)[math.ceil(.95 * len(deltas)) - 1], 2),
+        "rust_faster_rounds": sum(delta > 0 for delta in deltas),
+        "tie_rounds": sum(delta == 0 for delta in deltas),
+        "rust_slower_rounds": sum(delta < 0 for delta in deltas),
+    }
+
+
 def main():
     args = argparse.ArgumentParser(description=__doc__)
     for flag in ("node", "bun", "native", "packaged"):
@@ -126,6 +141,10 @@ def main():
         changed = [name for name in input_paths if measured_inputs.get(name) != after.get(name)]
         if changed:
             args.error("benchmark inputs changed: " + ", ".join(changed))
+        # Every arm appends exactly once per measured round, so list position
+        # identifies the matching round even when within-round order changes.
+        paired = {name: paired_summary(values, samples["rust-native"])
+                  for name, values in samples.items() if name != "rust-native"}
         print(json.dumps({
             "platform": {"system": platform.system(), "machine": platform.machine()},
             "measured_input_sha256": measured_inputs,
@@ -135,6 +154,7 @@ def main():
             "runs_per_case": cfg.n, "help_bytes": len(reference),
             "help_sha256": hashlib.sha256(reference).hexdigest(),
             "native_binary_bytes": native.stat().st_size,
+            "paired_against_rust_native": paired,
             "cases": {name: {"p50_ms": round(statistics.median(values), 2),
                              "p95_ms": round(sorted(values)[math.ceil(.95 * len(values)) - 1], 2)}
                       for name, values in samples.items()},

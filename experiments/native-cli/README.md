@@ -142,7 +142,12 @@ arms and `/absolute/bun PREFIX/node_modules/@neuradesk/cli/src/cli.ts help`
 in direct arms. Rust uses `neura-native-experiment help`. Validate each
 reported exit and captured OUT/ERR before accepting its KiB sample. Interleave
 the commands with a seeded shuffle per round, keep rounds 6–55, then calculate
-the median and nearest-rank 95th percentile per entry.
+the median and nearest-rank 95th percentile per entry. The Python benchmark
+also emits `paired_against_rust_native`: baseline minus Rust elapsed time
+for the same measured round, summarized as median, nearest-rank p95 and
+positive/tied/negative round counts (positive means Rust was faster). This
+is not the difference of two overall medians; warmups never enter the pairs.
+The lightweight Bun arm is a runtime control, not a production speed claim.
 
 ```c
 #define _GNU_SOURCE

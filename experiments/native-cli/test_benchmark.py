@@ -103,6 +103,20 @@ class BenchmarkPreflight(unittest.TestCase):
         self.assertEqual(report["warmup_schedule"],
                          {"algorithm": "balanced-four-arm-v1", "seed": 69, "rounds_per_case": 5})
         self.assertEqual(report["runs_per_case"], 20)
+        paired = report["paired_against_rust_native"]
+        self.assertEqual(set(paired), {"npm-wrapper", "bun-direct", "bun-lightweight-control"})
+        for comparison in paired.values():
+            self.assertEqual(comparison["pairs"], 20)
+            self.assertEqual(sum(comparison[k] for k in (
+                "rust_faster_rounds", "tie_rounds", "rust_slower_rounds")), 20)
+
+    def test_paired_effect_uses_chronological_pairs_not_two_marginal_medians(self):
+        actual = benchmark.paired_summary([10, 11, 100, 4], [1, 90, 91, 4])
+        self.assertEqual(actual, {"pairs": 4, "p50_delta_ms": 4.5, "p95_delta_ms": 9,
+                                  "rust_faster_rounds": 2, "tie_rounds": 1, "rust_slower_rounds": 1})
+        for lhs, rhs in (([], []), ([1], [1, 2])):
+            with self.subTest(lhs=lhs, rhs=rhs), self.assertRaises(ValueError):
+                benchmark.paired_summary(lhs, rhs)
 
     def test_measurement_order_counterbalances_positions_and_previous_arm(self):
         names = ("wrapper", "direct", "light", "native")
