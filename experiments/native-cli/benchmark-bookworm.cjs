@@ -9,7 +9,10 @@ const cases = {
   npm: ["/tmp/installed/.bin/neura", "help"],
   bun: ["/tmp/runtime/bun", "/tmp/installed/@neuradesk/cli/src/cli.ts", "help"],
 };
-const [seedText, cpu] = process.argv.slice(2);
+const [seedText, cpu, receiptFlag, ...extraArgs] = process.argv.slice(2);
+if (extraArgs.length || (receiptFlag !== undefined && receiptFlag !== "--include-input-receipt")) {
+  throw new Error("usage: benchmark-bookworm.cjs SEED CPU [--include-input-receipt]");
+}
 let seed = Number(seedText) >>> 0;
 const env = {HOME:"/tmp/home",USERPROFILE:"/tmp/home",PATH:"/tmp/runtime:/usr/bin:/bin",LC_ALL:"C",TZ:"UTC"};
 const checkVersion = (exe, args) => {
@@ -21,6 +24,39 @@ const versions = {node:process.version,bun:checkVersion("/tmp/runtime/bun",["--v
 const uniq = fs.readFileSync("/proc/self/status","utf8").match(/^Cpus_allowed_list:\s*(\S+)/m)?.[1];
 if (versions.node !== "v24.22.3" || versions.bun !== "1.3.5" || versions.glibc !== "glibc 2.36" || uniq !== cpu) throw new Error("unexpected runtime or affinity");
 const fileSha = p => createHash("sha256").update(fs.readFileSync(p)).digest("hex");
+const readInputs = () => {
+  const cli = "/tmp/installed/@neuradesk/cli";
+  const launcher = fs.realpathSync(cases.npm[0]);
+  if (launcher !== fs.realpathSync(cli + "/bin/neura.js")) {
+    throw new Error("installed launcher does not resolve to the staged package");
+  }
+  if (fs.realpathSync(process.execPath) !== fs.realpathSync("/tmp/runtime/node")) {
+    throw new Error("measurement node is not the staged wrapper runtime");
+  }
+  const paths = {
+    harness: __filename,
+    node: "/tmp/runtime/node",
+    bun: cases.bun[0],
+    gnu: cases.gnu[0],
+    musl: cases.musl[0],
+    npm_launcher: launcher,
+    package_manifest: cli + "/package.json",
+    cli_entry: cases.bun[1],
+    cli_help: cli + "/src/cli-help.ts",
+    branding: cli + "/src/lib/neura/branding.ts",
+    help_snapshot: "/tmp/bench/help.txt",
+  };
+  return Object.fromEntries(Object.entries(paths).map(([name, path]) => {
+    if (!fs.statSync(path).isFile()) throw new Error("missing regular input: " + name);
+    return [name, fileSha(path)];
+  }));
+};
+const measuredInputs = receiptFlag ? readInputs() : null;
+const referenceSha = createHash("sha256").update(reference).digest("hex");
+if (measuredInputs && measuredInputs.help_snapshot !== referenceSha) {
+  throw new Error("help snapshot changed before measurement");
+}
+
 const samples = Object.fromEntries(Object.keys(cases).map(k => [k,[]]));
 for (let round = 0; round < 115; round++) {
   const order = Object.keys(cases);
@@ -41,4 +77,10 @@ const stats = Object.fromEntries(Object.entries(samples).map(([name,v])=>{
   const s=v.slice().sort((a,b)=>a-b);
   return [name,{p50:(s[49]+s[50])/2,p95:s[94],n:s.length}];
 }));
-console.log(JSON.stringify({cpu,seed:Number(seedText),versions,helpBytes:reference.length,helpSha:fileSha("/tmp/bench/help.txt"),stats,samples}));
+if (measuredInputs && JSON.stringify(measuredInputs) !== JSON.stringify(readInputs())) {
+  throw new Error("benchmark input changed during measurement");
+}
+console.log(JSON.stringify({cpu,seed:Number(seedText),versions,helpBytes:reference.length,
+  helpSha:measuredInputs ? referenceSha : fileSha("/tmp/bench/help.txt"),stats,samples,
+  ...(measuredInputs ? {measuredInputSha256:measuredInputs} : {}),
+}));

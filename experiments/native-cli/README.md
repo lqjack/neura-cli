@@ -446,8 +446,18 @@ named `musl` and `gnu`, the pinned `src/help.txt` copied as `help.txt`, and
 inside a network-disabled namespace; use empty `/tmp/home` and `/tmp/work`.
 Pin the runner and all descendants to CPU 0 or 1 (or adapt the CPU IDs if those
 aren't available), then run `/tmp/runtime/node /tmp/bench/benchmark-bookworm.cjs
-SEED CPU` once per row. JSON contains all elapsed samples; recompute median and
-nearest-rank p95 before comparing. Exact runtime SHA-256: Node
+SEED CPU --include-input-receipt` once per row. With the receipt flag, the
+harness checks the installed launcher and Node resolve to the intended files
+and reports SHA-256 of the harness, runtimes, binaries, selected help-path
+files, and reference bytes after verifying the same digests before and after
+the sample. A mismatch suppresses the report. This does not hash the full rootfs or installed tree, and does not
+detect a transient mutation restored before the reread; retain read-only mounts
+and the independent archive, rootfs and runtime provenance checks. Without
+the flag the historical report format is unchanged. JSON contains all elapsed
+samples; recompute median and
+nearest-rank p95 before comparing. Validate the receipt logic separately with
+`node --test experiments/native-cli/test-benchmark-bookworm.cjs` (synthetic
+process durations, not a performance run). Exact runtime SHA-256: Node
 `acbe4b8d9153b841ed0697cbfc4f93e767386620edb745ab9358306c0a6f31aa`, Bun
 `bbc0e1396336c4b6980bacc87747ea45dd733ce31321f3ba5c00a023aa035e69`.
 
