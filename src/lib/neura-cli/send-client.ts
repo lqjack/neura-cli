@@ -255,7 +255,9 @@ export async function runSendMessage(
     if (waitBudget <= pollMs) break
   }
 
-  throw new Error(`task ${submit.taskId} timed out after ${timeoutMs}ms`)
+  throw new CliTaskTrackingError(submit.taskId, new Error(
+    `tracking timed out after ${timeoutMs}ms; check the existing task before resubmitting`,
+  ))
 }
 
 export function describeTaskResult(result: CliTaskPollResult): { text: string; rejected: boolean } {

@@ -106,7 +106,12 @@ describe("tracking deadline after acknowledgement", () => {
         const tracked = runSendMessage("fixture", {
           serverUrl: server.url.origin, timeoutMs: 350, pollMs: 1_500,
         })
-        await expect(tracked).rejects.toThrow("task fixture/deadline timed out after 350ms")
+        await expect(tracked).rejects.toMatchObject({
+          name: "CliTaskTrackingError", taskId,
+          cause: expect.objectContaining({
+            message: "tracking timed out after 350ms; check the existing task before resubmitting",
+          }),
+        })
         expect(performance.now() - started).toBeLessThan(1_000)
         expect(calls).toEqual(["POST /api/cli/send", "GET /api/cli/tasks/fixture%2Fdeadline"])
       } finally {
