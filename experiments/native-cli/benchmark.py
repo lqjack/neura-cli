@@ -65,6 +65,8 @@ def main():
     for flag in ("node", "bun", "native", "packaged"):
         args.add_argument("--" + flag, required=True, type=pathlib.Path)
     args.add_argument("--n", default=60, type=int)
+    args.add_argument("--include-round-samples", action="store_true",
+                      help="include each measured round in execution order")
     cfg = args.parse_args()
     if not 20 <= cfg.n <= 300:
         args.error("--n must be 20–300")
@@ -135,8 +137,14 @@ def main():
         for name in measurement_order(commands, WARMUP_ROUNDS, seed=WARMUP_SEED):
             run(name)
         samples = {name: [] for name in commands}
-        for name in measurement_order(commands, cfg.n):
-            samples[name].append(run(name))
+        round_samples = []
+        for index, name in enumerate(measurement_order(commands, cfg.n)):
+            elapsed = run(name)
+            samples[name].append(elapsed)
+            if cfg.include_round_samples:
+                if index % len(commands) == 0:
+                    round_samples.append([])
+                round_samples[-1].append({"arm": name, "elapsed_ms": elapsed})
         after = fingerprint_inputs()
         changed = [name for name in input_paths if measured_inputs.get(name) != after.get(name)]
         if changed:
@@ -145,7 +153,7 @@ def main():
         # identifies the matching round even when within-round order changes.
         paired = {name: paired_summary(values, samples["rust-native"])
                   for name, values in samples.items() if name != "rust-native"}
-        print(json.dumps({
+        report = {
             "platform": {"system": platform.system(), "machine": platform.machine()},
             "measured_input_sha256": measured_inputs,
             "measurement_schedule": {"algorithm": SCHEDULE_VERSION, "seed": SCHEDULE_SEED},
@@ -158,7 +166,10 @@ def main():
             "cases": {name: {"p50_ms": round(statistics.median(values), 2),
                              "p95_ms": round(sorted(values)[math.ceil(.95 * len(values)) - 1], 2)}
                       for name, values in samples.items()},
-        }, indent=2))
+        }
+        if cfg.include_round_samples:
+            report["round_samples"] = round_samples
+        print(json.dumps(report, indent=2))
 
 
 if __name__ == "__main__":

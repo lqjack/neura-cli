@@ -19,7 +19,7 @@ HELP_SHA256 = "63ac9e24f850994f8a652353384aa147e6ea52b7dda455ffd741bff8e9fc29f0"
 
 @unittest.skipUnless(os.name == "posix", "POSIX executable stand-ins")
 class BenchmarkPreflight(unittest.TestCase):
-    def replay(self, *, empty=False, wrong_bun=False, alias=None, alias_pair=("node", "bun"), variant="a", missing_entry=False, mutate=False, help_module=None, mutate_help_module=False, branding=None, mutate_branding=False, record_order=False):
+    def replay(self, *, empty=False, wrong_bun=False, alias=None, alias_pair=("node", "bun"), variant="a", missing_entry=False, mutate=False, help_module=None, mutate_help_module=False, branding=None, mutate_branding=False, record_order=False, round_samples=False):
         with tempfile.TemporaryDirectory() as root:
             scratch = Path(root)
             packaged = scratch / "pkg"
@@ -77,7 +77,8 @@ class BenchmarkPreflight(unittest.TestCase):
                  "--node", str(scratch / "node"),
                  "--bun", str(scratch / ("other-bun" if wrong_bun else "bun")),
                  "--native", str(scratch / ("native" if alias != "direct" else alias_pair[1])),
-                 "--packaged", str(packaged), "--n", "20"],
+                 "--packaged", str(packaged), "--n", "20",
+                 *(["--include-round-samples"] if round_samples else [])],
                 capture_output=True, text=True, timeout=10,
             )
 
@@ -109,6 +110,42 @@ class BenchmarkPreflight(unittest.TestCase):
             self.assertEqual(comparison["pairs"], 20)
             self.assertEqual(sum(comparison[k] for k in (
                 "rust_faster_rounds", "tie_rounds", "rust_slower_rounds")), 20)
+
+    def test_opt_in_round_samples_reproduce_summary_and_observed_order(self):
+        result, actual_order = self.replay(round_samples=True, record_order=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        rounds = report["round_samples"]
+        self.assertEqual(len(rounds), 20)
+        labels = {"npm-wrapper": "wrapper", "bun-direct": "direct",
+                  "bun-lightweight-control": "light", "rust-native": "native"}
+        observed = []
+        samples = {name: [] for name in labels}
+        for round_sample in rounds:
+            self.assertEqual({entry["arm"] for entry in round_sample}, set(labels))
+            self.assertEqual(len(round_sample), 4)
+            for entry in round_sample:
+                observed.append(labels[entry["arm"]])
+                self.assertGreaterEqual(entry["elapsed_ms"], 0)
+                samples[entry["arm"]].append(entry["elapsed_ms"])
+        self.assertEqual(observed, actual_order[20:])
+        for name, comparison in report["paired_against_rust_native"].items():
+            deltas = [a - b for a, b in zip(samples[name], samples["rust-native"])]
+            ordered = sorted(deltas)
+            self.assertEqual(comparison["p50_delta_ms"], round((ordered[9] + ordered[10]) / 2, 2))
+            self.assertEqual(comparison["p95_delta_ms"], round(ordered[18], 2))
+            self.assertEqual(comparison["rust_faster_rounds"], sum(d > 0 for d in deltas))
+            self.assertEqual(comparison["tie_rounds"], sum(d == 0 for d in deltas))
+            self.assertEqual(comparison["rust_slower_rounds"], sum(d < 0 for d in deltas))
+        default = self.replay()
+        self.assertEqual(default.returncode, 0, default.stderr)
+        self.assertNotIn("round_samples", json.loads(default.stdout))
+
+    def test_opt_in_round_samples_do_not_leak_failed_receipt(self):
+        result = self.replay(round_samples=True, mutate=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("benchmark inputs changed", result.stderr)
 
     def test_paired_effect_uses_chronological_pairs_not_two_marginal_medians(self):
         actual = benchmark.paired_summary([10, 11, 100, 4], [1, 90, 91, 4])

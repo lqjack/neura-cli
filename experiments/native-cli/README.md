@@ -450,3 +450,11 @@ SEED CPU` once per row. JSON contains all elapsed samples; recompute median and
 nearest-rank p95 before comparing. Exact runtime SHA-256: Node
 `acbe4b8d9153b841ed0697cbfc4f93e767386620edb745ab9358306c0a6f31aa`, Bun
 `bbc0e1396336c4b6980bacc87747ea45dd733ce31321f3ba5c00a023aa035e69`.
+
+
+For an auditable new run, add `--include-round-samples` to `benchmark.py`.
+Its optional `round_samples` array contains only measured rounds, in chronological
+order, with each arm and its unrounded elapsed milliseconds in actual execution
+order. Subtract the corresponding Rust sample within each round to recompute the
+paired summary. Default JSON is unchanged, warmups are not included, and any
+failed parity or input fingerprint check still suppresses the entire receipt.
