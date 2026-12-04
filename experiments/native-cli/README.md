@@ -458,3 +458,19 @@ order, with each arm and its unrounded elapsed milliseconds in actual execution
 order. Subtract the corresponding Rust sample within each round to recompute the
 paired summary. Default JSON is unchanged, warmups are not included, and any
 failed parity or input fingerprint check still suppresses the entire receipt.
+
+### Apply the 30% short-command p95 criterion (#2)
+
+Use raw `round_samples` from a complete, equivalent run. For each arm
+independently, sort its elapsed samples and use index `ceil(0.95*n)-1`.
+Compare Rust with each actual CLI baseline separately:
+`100 * (1 - rust_p95 / baseline_p95)`. Apply the 30% benchmark to unrounded
+values, not the displayed two-decimal values. Missing raw samples or a
+nonpositive baseline p95 make this comparison unavailable.
+
+`paired_against_rust_native.p95_delta_ms` is instead the upper percentile of
+per-round savings. It can be positive even when Rust's own p95 is worse.
+Report the paired faster/tie/slower counts alongside the per-arm comparison;
+neither one run nor the lightweight Bun control is sufficient to conclude
+stable adoption. Keep the exact package/platform receipts and repeat against
+the optimized TypeScript CLI on each supported platform before deciding.
