@@ -36,16 +36,12 @@ connectors:
     required: " TRUE "
   - id: templated-disabled
     required: "false"
-  - id: blank
-    required: " "
   - id: omitted
-  - id: unknown
-    required: "automatic"
 `)
     expect(loadPluginConnectorCatalog(slug)?.connectors.map(({ id, required }) => [id, required]))
       .toEqual([
         ["explicit", true], ["optional", false], ["templated-enabled", true],
-        ["templated-disabled", false], ["blank", false], ["omitted", false], ["unknown", false],
+        ["templated-disabled", false], ["omitted", false],
       ])
   })
 })
@@ -162,7 +158,7 @@ describe("explicit null connector collections", () => {
 })
 
 describe("explicit required flags", () => {
-  for (const value of ['"treu"', '""', "null", "1", "{enabled: true}", "[]"]) {
+  for (const value of ['"treu"', '""', '" "', '"automatic"', "null", "1", "{enabled: true}", "[]"]) {
     test(`rejects invalid required flag ${value} without caching it`, () => {
       const slug = writeCatalog(`connectors: [{id: stable}, {id: demo, required: ${value}}]\n`)
       expect(loadPluginConnectorCatalog(slug)).toBeNull()
