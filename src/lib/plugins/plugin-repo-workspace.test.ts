@@ -146,3 +146,17 @@ describe("projected connector IDs", () => {
     })
   }
 })
+
+describe("explicit null connector collections", () => {
+  for (const [label, value] of [["blank value", ""], ["null", " null"], ["tilde", " ~"]]) {
+    test(`rejects ${label} without caching an empty catalog`, () => {
+      const slug = writeCatalog(`version: 7\nconnectors:${value}\n`)
+      expect(loadPluginConnectorCatalog(slug)).toBeNull()
+
+      writeFileSync(join(scratch!, slug, "assets", "connectors", "connectors.yaml"),
+        'connectors: [{id: "recovered", required: true}]\n')
+      expect(loadPluginConnectorCatalog(slug)?.connectors.map(({ id, required }) => [id, required]))
+        .toEqual([["recovered", true]])
+    })
+  }
+})

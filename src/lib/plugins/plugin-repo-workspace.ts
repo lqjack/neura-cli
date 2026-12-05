@@ -64,7 +64,7 @@ export function loadPluginConnectorCatalog(pluginSlug: string): PluginConnectorC
   }
   if (document == null || typeof document !== "object" || Array.isArray(document)) return null
   const parsed = document as Record<string, unknown>
-  const entries: unknown = parsed.connectors ?? []
+  const entries: unknown = Object.hasOwn(parsed, "connectors") ? parsed.connectors : []
   if (!Array.isArray(entries) || entries.some((row) => {
     if (row == null || typeof row !== "object" || Array.isArray(row)) return true
     const id = (row as Record<string, unknown>).id
