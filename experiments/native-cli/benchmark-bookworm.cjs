@@ -87,7 +87,10 @@ const stats = Object.fromEntries(Object.entries(samples).map(([name,v])=>{
 if (measuredInputs && JSON.stringify(measuredInputs) !== JSON.stringify(readInputs())) {
   throw new Error("benchmark input changed during measurement");
 }
+if (!measuredInputs && fileSha("/tmp/bench/help.txt") !== referenceSha) {
+  throw new Error("help snapshot changed during measurement");
+}
 console.log(JSON.stringify({cpu,seed:initialSeed,versions,helpBytes:reference.length,
-  helpSha:measuredInputs ? referenceSha : fileSha("/tmp/bench/help.txt"),stats,samples,
+  helpSha:referenceSha,stats,samples,
   ...(measuredInputs ? {measuredInputSha256:measuredInputs} : {}),
 }));

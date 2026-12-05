@@ -468,6 +468,8 @@ order, with each arm and its unrounded elapsed milliseconds in actual execution
 order. Subtract the corresponding Rust sample within each round to recompute the
 paired summary. Default JSON is unchanged, warmups are not included, and any
 failed parity or input fingerprint check still suppresses the entire receipt.
+With or without the flag, the help digest describes the exact bytes used for
+comparison. If the snapshot changes by the final readback, no report is emitted.
 
 ### Apply the 30% short-command p95 criterion (#2)
 

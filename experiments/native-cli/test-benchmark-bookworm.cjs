@@ -71,3 +71,14 @@ test("both legal uint32 endpoints remain replayable",()=>{
     assert.equal(result.records[0].cpu,"19");
   }
 })
+
+test("default report refuses drift in the exact help bytes it compared",()=>{
+  const changed=exercise(candidate,"changed-help",false);
+  assert.equal(changed.calls,460);
+  assert.equal(changed.records.length,0);
+  assert.match(changed.error,/help snapshot changed during measurement/);
+  const stable=exercise(candidate,"stable",false);
+  assert.equal(stable.error,undefined);
+  assert.equal(stable.records[0].helpBytes,Buffer.byteLength("fixture help\n"));
+  assert.equal(stable.records[0].helpSha,crypto.createHash("sha256").update("fixture help\n").digest("hex"));
+});
