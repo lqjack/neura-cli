@@ -13,10 +13,12 @@ async function send(args, submit = { taskId: "fixture/flags", status: "queued" }
   json = true,
   captureSubmit = false,
   result = { taskId: "fixture/flags", status: "completed", done: true },
+  interimPoll,
 } = {}) {
   const home = mkdtempSync(join(tmpdir(), "neura-send-flags-"))
   const calls = []
   let submitted
+  let pollCount = 0
   const server = createServer(async (req, res) => {
     calls.push([req.method, req.url])
     if (captureSubmit && req.method === "POST") {
@@ -30,7 +32,7 @@ async function send(args, submit = { taskId: "fixture/flags", status: "queued" }
     if (req.method === "POST") res.statusCode = 202
     res.end(JSON.stringify(req.method === "POST"
       ? submit
-      : result))
+      : (++pollCount === 1 && interimPoll ? interimPoll : result)))
   })
   await new Promise((ok, reject) => server.once("error", reject).listen(0, "127.0.0.1", ok))
   try {
@@ -133,12 +135,33 @@ for (const [label, status] of [["missing", undefined], ["numeric", 42], ["blank"
   }
 }
 
-for (const [status, done] of [["provider-future-status", true], ["pending_review", false]]) {
-  test(`preserves the readable poll status ${status}`, async () => {
-    const result = { taskId: "fixture/flags", status, done }
-    const r = await send([], undefined, { result })
-    assert.equal(r.code, 0, r.stderr)
-    assert.deepEqual(JSON.parse(r.stdout).result, result)
+test("preserves a known approval hold without claiming completion", async () => {
+  const result = { taskId: "fixture/flags", status: "pending_review", done: false }
+  const r = await send([], undefined, { result })
+  assert.equal(r.code, 0, r.stderr)
+  assert.deepEqual(JSON.parse(r.stdout).result, result)
+  assert.deepEqual(r.calls, [["POST", "/api/cli/send"], ["GET", "/api/cli/tasks/fixture%2Fflags"]])
+})
+
+test("keeps tracking an unrecognized nonterminal status without resubmitting", async () => {
+  const result = { taskId: "fixture/flags", status: "completed", done: true }
+  const interimPoll = { taskId: "fixture/flags", status: "provider-future-status", done: false }
+  const r = await send(["--timeout", "3", "--poll", "0"], undefined, { result, interimPoll })
+  assert.equal(r.code, 0, r.stderr)
+  assert.deepEqual(JSON.parse(r.stdout).result, result)
+  assert.deepEqual(r.calls, [
+    ["POST", "/api/cli/send"], ["GET", "/api/cli/tasks/fixture%2Fflags"], ["GET", "/api/cli/tasks/fixture%2Fflags"],
+  ])
+})
+
+for (const json of [true, false]) {
+  test(`does not accept completion for an unrecognized status in ${json ? "JSON" : "text"} mode`, async () => {
+    const result = { taskId: "fixture/flags", status: "provider-future-status", done: true }
+    const r = await send([], undefined, { json, result })
+    assert.equal(r.code, 1)
+    assert.equal(r.signal, null)
+    assert.equal(r.stdout, "")
+    assert.match(r.stderr, /Task "fixture\/flags" was acknowledged, but its status could not be read: Invalid poll response: done flag contradicts legacy task status/)
     assert.deepEqual(r.calls, [["POST", "/api/cli/send"], ["GET", "/api/cli/tasks/fixture%2Fflags"]])
   })
 }
