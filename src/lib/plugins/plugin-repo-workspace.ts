@@ -67,9 +67,13 @@ export function loadPluginConnectorCatalog(pluginSlug: string): PluginConnectorC
   const entries: unknown = Object.hasOwn(parsed, "connectors") ? parsed.connectors : []
   if (!Array.isArray(entries) || entries.some((row) => {
     if (row == null || typeof row !== "object" || Array.isArray(row)) return true
-    const id = (row as Record<string, unknown>).id
-    return !(typeof id === "string" && id.trim()) &&
-      !(typeof id === "number" && Number.isFinite(id))
+    const record = row as Record<string, unknown>
+    const { id, required } = record
+    if (!(typeof id === "string" && id.trim()) &&
+      !(typeof id === "number" && Number.isFinite(id))) return true
+    // A malformed explicit flag cannot silently make a connector optional.
+    return Object.hasOwn(record, "required") && typeof required !== "boolean" &&
+      !(typeof required === "string" && /^(true|false)$/i.test(required.trim()))
   })) return null
   const rows = entries as Array<Record<string, unknown>>
   if (new Set(rows.map(row => String(row.id))).size !== rows.length) return null

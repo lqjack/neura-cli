@@ -160,3 +160,16 @@ describe("explicit null connector collections", () => {
     })
   }
 })
+
+describe("explicit required flags", () => {
+  for (const value of ['"treu"', '""', "null", "1", "{enabled: true}", "[]"]) {
+    test(`rejects invalid required flag ${value} without caching it`, () => {
+      const slug = writeCatalog(`connectors: [{id: stable}, {id: demo, required: ${value}}]\n`)
+      expect(loadPluginConnectorCatalog(slug)).toBeNull()
+      writeFileSync(join(scratch!, slug, "assets", "connectors", "connectors.yaml"),
+        'connectors: [{id: stable}, {id: demo, required: " TrUE "}]\n')
+      expect(loadPluginConnectorCatalog(slug)?.connectors.map(({ id, required }) => [id, required]))
+        .toEqual([["stable", false], ["demo", true]])
+    })
+  }
+})
