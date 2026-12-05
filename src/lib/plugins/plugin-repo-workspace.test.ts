@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
+import { spawnSync } from "node:child_process"
+import { fileURLToPath } from "node:url"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -34,16 +36,12 @@ connectors:
     required: " TRUE "
   - id: templated-disabled
     required: "false"
-  - id: blank
-    required: " "
   - id: omitted
-  - id: unknown
-    required: "automatic"
 `)
     expect(loadPluginConnectorCatalog(slug)?.connectors.map(({ id, required }) => [id, required]))
       .toEqual([
         ["explicit", true], ["optional", false], ["templated-enabled", true],
-        ["templated-disabled", false], ["blank", false], ["omitted", false], ["unknown", false],
+        ["templated-disabled", false], ["omitted", false],
       ])
   })
 })
@@ -83,4 +81,91 @@ describe("local catalog entries", () => {
     const catalog = loadPluginConnectorCatalog(writeCatalog("version: 7\nreference: legacy\n"))
     expect(catalog).toEqual({ version: "7", reference: "legacy", connectors: [] })
   })
+})
+
+describe("catalog row identity", () => {
+  for (const [label, row] of [
+    ["omitted ID", "  - label: stub"],
+    ["null ID", "  - id:"],
+    ["blank ID", '  - id: "  "'],
+    ["mapping ID", "  - id: {name: stub}"],
+    ["boolean ID", "  - id: false"],
+  ]) {
+    test(`does not treat a catalog with a ${label} as readable`, () => {
+      const catalog = loadPluginConnectorCatalog(writeCatalog(`connectors:\n  - id: retained\n${row}\n`))
+      expect(catalog).toBeNull()
+    })
+  }
+
+  test("preserves exact string and legacy finite numeric IDs", () => {
+    const catalog = loadPluginConnectorCatalog(writeCatalog('connectors: [{id: "007"}, {id: 0}]\n'))
+    expect(catalog?.connectors.map(({ id, label }) => [id, label])).toEqual([["007", "007"], ["0", "0"]])
+  })
+})
+
+
+test("an incomplete local catalog is unavailable in JSON and text without caching the error", () => {
+  const slug = writeCatalog("connectors: [\n")
+  const entry = fileURLToPath(new URL("../../cli.ts", import.meta.url))
+  const json = spawnSync(process.execPath, [entry, "connector", "list", "--plugin", slug, "--json"],
+    { encoding: "utf8", timeout: 10_000 })
+  expect(json.error).toBeUndefined()
+  expect(json.status).toBe(0)
+  expect(json.stdout).toBe("null\n")
+
+  const text = spawnSync(process.execPath, [entry, "connector", "list", "--plugin", slug],
+    { encoding: "utf8", timeout: 10_000 })
+  expect(text.error).toBeUndefined()
+  expect(text.status).toBe(0)
+  expect(text.stderr).toContain(`(no assets/connectors/connectors.yaml for ${slug})`)
+
+  expect(loadPluginConnectorCatalog(slug)).toBeNull()
+  writeFileSync(join(scratch!, slug, "assets", "connectors", "connectors.yaml"),
+    'connectors: [{id: "recovered", required: "false"}]\n')
+  expect(loadPluginConnectorCatalog(slug)?.connectors.map(({ id, required }) => [id, required]))
+    .toEqual([["recovered", false]])
+})
+
+describe("projected connector IDs", () => {
+  for (const [label, rows] of [
+    ["repeated literal ID", '{id: shared, required: false}, {id: shared, required: true}'],
+    ["numeric and string ID collision", '{id: 0, required: false}, {id: "0", required: true}'],
+  ]) {
+    test(`rejects a ${label} without caching the catalog`, () => {
+      const slug = writeCatalog(`connectors: [${rows}]\n`)
+      expect(loadPluginConnectorCatalog(slug)).toBeNull()
+
+      writeFileSync(join(scratch!, slug, "assets", "connectors", "connectors.yaml"),
+        'connectors: [{id: "007"}, {id: 7}]\n')
+      expect(loadPluginConnectorCatalog(slug)?.connectors.map(({ id }) => id))
+        .toEqual(["007", "7"])
+    })
+  }
+})
+
+describe("explicit null connector collections", () => {
+  for (const [label, value] of [["blank value", ""], ["null", " null"], ["tilde", " ~"]]) {
+    test(`rejects ${label} without caching an empty catalog`, () => {
+      const slug = writeCatalog(`version: 7\nconnectors:${value}\n`)
+      expect(loadPluginConnectorCatalog(slug)).toBeNull()
+
+      writeFileSync(join(scratch!, slug, "assets", "connectors", "connectors.yaml"),
+        'connectors: [{id: "recovered", required: true}]\n')
+      expect(loadPluginConnectorCatalog(slug)?.connectors.map(({ id, required }) => [id, required]))
+        .toEqual([["recovered", true]])
+    })
+  }
+})
+
+describe("explicit required flags", () => {
+  for (const value of ['"treu"', '""', '" "', '"automatic"', "null", "1", "{enabled: true}", "[]"]) {
+    test(`rejects invalid required flag ${value} without caching it`, () => {
+      const slug = writeCatalog(`connectors: [{id: stable}, {id: demo, required: ${value}}]\n`)
+      expect(loadPluginConnectorCatalog(slug)).toBeNull()
+      writeFileSync(join(scratch!, slug, "assets", "connectors", "connectors.yaml"),
+        'connectors: [{id: stable}, {id: demo, required: " TrUE "}]\n')
+      expect(loadPluginConnectorCatalog(slug)?.connectors.map(({ id, required }) => [id, required]))
+        .toEqual([["stable", false], ["demo", true]])
+    })
+  }
 })
