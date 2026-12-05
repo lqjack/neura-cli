@@ -486,3 +486,56 @@ Report the paired faster/tie/slower counts alongside the per-arm comparison;
 neither one run nor the lightweight Bun control is sufficient to conclude
 stable adoption. Keep the exact package/platform receipts and repeat against
 the optimized TypeScript CLI on each supported platform before deciding.
+
+## Current-main Linux replay (Bun 1.4.5)
+
+This uses the **current main layout with the fast TypeScript help path**,
+not the historical eager entry. Baseline main
+`66b5c4ee6c52dc1cec153326e05de59acd56067a` (all 85 tracked blobs verified).
+The offline npm archive actually installed for the run had SHA-256
+`dc8004b7d6a81bab13dfbee31d64d228f87de6f3fea2666e8fb28d7f88510bf0`.
+This was a local archive, not a public registry version.
+
+The measurement harness and Rust source were pinned to
+`caa7facfcd5684818dbfd342a2b2fbb31a99d1b8`. Debian 13 x86-64, CPU affinity 0,
+warmed caches, Node 24.22.3, Bun 1.4.5, Rust/Cargo 1.85.1.
+The GNU binary was 362,976 bytes and dynamically linked
+(SHA-256 `6c8e52d9f8ef885cb826f67c3ed9af30710f075b0dbb7155f8fb8c39ecc79fda`).
+The Bun archive passed npm integrity, and dotenv 16.6.1 and yaml 2.9.0
+matched the lockfile; installation used local tarballs, offline with scripts
+disabled. The harness fingerprints and checks each timed input before and
+after measurement.
+
+Repeat the command under **Reproduce** three times on the same pinned CPU
+with `--n 60 --include-round-samples`. The harness interleaves four arms
+once per round and checks the expected 3,251 stdout bytes, empty stderr and
+successful exit on every invocation. **720 timed invocations** matched
+(plus 60 warmups). Two Rust integration tests and 18 benchmark acceptance
+tests passed.
+
+| Marginal p95 (ms) | Run 1 | Run 2 | Run 3 |
+| --- | ---: | ---: | ---: |
+| Installed Node launcher → Bun | 36.91 | 39.12 | 38.65 |
+| Current TypeScript help, direct Bun | 5.49 | 5.84 | 5.96 |
+| Synthetic static-print Bun control | 13.22 | 14.59 | 14.26 |
+| Rust GNU positional help | 2.21 | 2.17 | 2.20 |
+| Rust p95 reduction vs direct Bun | 59.76% | 62.88% | 63.12% |
+
+The last row uses unrounded within-run marginal p95s:
+`100 × (1 − Rust p95 / direct Bun p95)`. Rust was faster in 180/180
+matching rounds versus the direct Bun baseline; these rounds are not
+independent hosts. Direct Bun now beats the old synthetic static-print arm,
+so the synthetic arm is not a proposed replacement or the adoption baseline.
+The paired results do not isolate why Bun is faster than in the old
+experiment: CLI entry code and toolchain differ.
+
+Report SHA-256s:
+- `bf363a791908753f834c4143962ded9e4235471206a5f7ab7e8c8e75a607395e`
+- `bc93abacbc22385fd66f2c6f404e06993df9902a6e495257b3ffac981cbe291f`
+- `f69923efbc150235a5568d0f89c895889638fcb46e201080f4ea56b2d17673f2`
+
+This passes the 30% local comparison for positional help only. It does not
+measure `--version`, other commands, network/queue latency, memory, binary
+portability, or public package acceptance. The current TypeScript entry
+remains the default; compare macOS and Windows artifacts before adopting
+any new default or release path.
