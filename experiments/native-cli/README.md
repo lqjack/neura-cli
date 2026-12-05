@@ -539,3 +539,53 @@ measure `--version`, other commands, network/queue latency, memory, binary
 portability, or public package acceptance. The current TypeScript entry
 remains the default; compare macOS and Windows artifacts before adopting
 any new default or release path.
+
+## Static musl versus GNU on current Linux main
+
+The current Draft's five Cargo inputs (`Cargo.toml`, `Cargo.lock`, source,
+help snapshot and integration test) were verified by Git blob before the
+build. On Debian 13 x86-64, Cargo/rustc 1.85.1 built the musl target offline
+using the [official 1.85.1 component manifest](https://static.rust-lang.org/dist/channel-rust-1.85.1.toml);
+the target std archive SHA-256 was
+`a2a99b60e86214a836e53396f3a0716a48724902b9dd8c69f146897efc76691e`.
+Both Rust tests passed. The 457,016-byte binary has no ELF interpreter or
+shared dependency and is byte-identical (SHA-256
+`96f1eddf3e3b95f10a5bc1ad57e4cabe68bbfacfe82765915d0c60eb30c8df90`)
+to the musl artifact in the earlier Bullseye/Bookworm/Alpine witness.
+Those are historical userspace runs of the same bytes, not new cross-host
+runs. The modern GNU control is 362,976 bytes.
+
+We compared both Rust artifacts with the current fast TypeScript path on the
+same host: CPU 0, Node 24.22.3, Bun 1.4.5, and the current-main local npm
+archive above. The installed package file set and bytes matched that archive
+before and after, and socket creation was blocked in the benchmark process
+and its children. Three runs interleaved four commands in balanced blocks
+(seeds 845, 1119 and 2237; 60 measured rounds and 5 warm-up rounds each).
+All 720 measured and 60 warm-up invocations matched the exact 3,251 bytes,
+empty stderr and exit 0.
+
+| Warm positional help, marginal p95 (ms) | 845 | 1119 | 2237 |
+| --- | ---: | ---: | ---: |
+| Installed Node launcher → Bun | 41.75 | 38.88 | 40.47 |
+| Direct Bun, current TypeScript | 5.82 | 5.56 | 5.85 |
+| Rust GNU | 2.13 | 2.29 | 2.30 |
+| Rust static musl | 1.53 | 1.49 | 1.57 |
+| Musl reduction versus direct Bun, unrounded calculation | 73.65% | 73.27% | 73.14% |
+
+Musl was faster than direct Bun in 180/180 matched rounds and faster than
+GNU in 130/180. This is one Linux host, not an independent-platform count.
+The extra 94,040 bytes buy a static Linux artifact rather than a new feature.
+
+A separate 30-round-per-arm Linux `wait4` sample (not part of the timings)
+reported invocation peak RSS median/p95 KiB of 29,808/30,108 (Node→Bun),
+29,712/30,108 (direct Bun), 962/976 (GNU), and 290/328 (musl). These are
+kernel-reported maxima, not sums across a process tree; use sub-MiB values
+only as approximate observations (the `/usr/bin/true` calibration was
+384 KiB). The raw timing and RSS receipt SHA-256 is
+`948fd3f564936f63ac51da0f6e8b4be495a089300103b78e234e98450a5eaf4d`.
+
+For Linux opt-in help, prefer the static musl candidate if those userspace
+floors matter. It remains help-only and does not replace the npm entry.
+The uncompressed binary is not a measured install footprint. macOS/Windows,
+release packaging, commands beyond positional help and real workflow yield
+remain open.
