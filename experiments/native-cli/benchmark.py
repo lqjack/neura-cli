@@ -1,0 +1,176 @@
+"""Measure fresh processes on one warmed host. Offline; no speed threshold."""
+import argparse
+import hashlib
+import json
+import math
+import os
+import pathlib
+import platform
+import random
+import shutil
+import statistics
+import subprocess
+import tempfile
+import time
+
+
+def fingerprint(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+SCHEDULE_SEED = 68
+WARMUP_SEED = 69
+WARMUP_ROUNDS = 5
+SCHEDULE_VERSION = "balanced-four-arm-v1"
+
+
+def measurement_order(names, rounds, *, seed=SCHEDULE_SEED):
+    """One of every arm per round, with balanced positions over four rounds."""
+    rng = random.Random(seed)
+    names = list(names)
+    if len(names) != 4 or len(set(names)) != 4:
+        raise ValueError("measurement schedule needs exactly four distinct arms")
+    # Four-arm Williams design: each directed within-round adjacency appears
+    # once per complete block, in addition to balancing the four positions.
+    offsets = (0, 1, 3, 2)
+    for start in range(0, rounds, 4):
+        rng.shuffle(names)
+        shifts = list(range(4))
+        rng.shuffle(shifts)
+        for shift in shifts[:min(4, rounds - start)]:
+            yield from (names[(offset + shift) % 4] for offset in offsets)
+
+
+def paired_summary(baseline, rust_native):
+    """Compare one baseline and one native observation from each round."""
+    if not baseline or len(baseline) != len(rust_native):
+        raise ValueError("paired timing vectors must have the same nonzero length")
+    deltas = [base - native for base, native in zip(baseline, rust_native, strict=True)]
+    return {
+        "pairs": len(deltas),
+        "p50_delta_ms": round(statistics.median(deltas), 2),
+        "p95_delta_ms": round(sorted(deltas)[math.ceil(.95 * len(deltas)) - 1], 2),
+        "rust_faster_rounds": sum(delta > 0 for delta in deltas),
+        "tie_rounds": sum(delta == 0 for delta in deltas),
+        "rust_slower_rounds": sum(delta < 0 for delta in deltas),
+    }
+
+
+def main():
+    args = argparse.ArgumentParser(description=__doc__)
+    for flag in ("node", "bun", "native", "packaged"):
+        args.add_argument("--" + flag, required=True, type=pathlib.Path)
+    args.add_argument("--n", default=60, type=int)
+    args.add_argument("--include-round-samples", action="store_true",
+                      help="include each measured round in execution order")
+    cfg = args.parse_args()
+    if not 20 <= cfg.n <= 300:
+        args.error("--n must be 20–300")
+    with tempfile.TemporaryDirectory() as home:
+        node, bun, native, pkg = (getattr(cfg, field).resolve() for field in ("node", "bun", "native", "packaged"))
+        light = pathlib.Path(home) / "help-control.ts"
+        snapshot = pathlib.Path(__file__).resolve().parent / "src/help.txt"
+        reference = snapshot.read_bytes()
+        if not reference:
+            args.error("pinned help snapshot is empty")
+        light.write_text("process.stdout.write(" + json.dumps(reference.decode("utf-8")) + ");\n", encoding="utf-8")
+        commands = {
+            "npm-wrapper": [node, pkg / "bin/neura.js", "help"],
+            "bun-direct": [bun, pkg / "src/cli.ts", "help"],
+            "bun-lightweight-control": [bun, light],
+            "rust-native": [native, "help"],
+        }
+        env = {"HOME": home, "USERPROFILE": home, "PATH": os.pathsep.join([str(bun.parent), str(node.parent), os.defpath])}
+
+        wrapped_bun = shutil.which("bun", path=env["PATH"])
+        if wrapped_bun is None or not bun.samefile(wrapped_bun):
+            args.error("wrapper PATH does not resolve bun to the same file as --bun")
+        for left, left_path, right, right_path in (
+            ("node", node, "bun", bun),
+            ("node", node, "native", native),
+            ("bun", bun, "native", native),
+        ):
+            if left_path.is_file() and right_path.is_file() and left_path.samefile(right_path):
+                args.error(f"--{left} and --{right} must name different executables")
+
+        input_paths = {
+            "node_executable": node,
+            "bun_executable": bun,
+            "native_executable": native,
+            "npm_launcher": pkg / "bin/neura.js",
+            "typescript_entry": pkg / "src/cli.ts",
+            "package_manifest": pkg / "package.json",
+            # The split fast path imports this module; historical eager layouts lack it.
+            "typescript_help_module": pkg / "src/cli-help.ts",
+            "typescript_help_branding": pkg / "src/lib/neura/branding.ts",
+        }
+
+        def fingerprint_inputs():
+            result = {}
+            for name, path in input_paths.items():
+                if name in {"typescript_help_module", "typescript_help_branding"} and not path.exists() and not path.is_symlink():
+                    continue
+                if not path.is_file():
+                    args.error(f"cannot fingerprint benchmark input {name}: expected a regular file")
+                try:
+                    result[name] = fingerprint(path)
+                except OSError:
+                    args.error(f"cannot fingerprint benchmark input {name}: file is unreadable")
+            return result
+
+        measured_inputs = fingerprint_inputs()
+
+        def run(name):
+            start = time.perf_counter()
+            result = subprocess.run(commands[name], check=True, capture_output=True, cwd=home, env=env, timeout=10)
+            elapsed = 1000 * (time.perf_counter() - start)
+            if result.stderr:
+                raise RuntimeError(f"{name}: stderr not empty")
+            if result.stdout != reference:
+                raise RuntimeError(f"{name}: help differs from the pinned snapshot")
+            return elapsed
+
+        for name in measurement_order(commands, WARMUP_ROUNDS, seed=WARMUP_SEED):
+            run(name)
+        samples = {name: [] for name in commands}
+        round_samples = []
+        for index, name in enumerate(measurement_order(commands, cfg.n)):
+            elapsed = run(name)
+            samples[name].append(elapsed)
+            if cfg.include_round_samples:
+                if index % len(commands) == 0:
+                    round_samples.append([])
+                round_samples[-1].append({"arm": name, "elapsed_ms": elapsed})
+        after = fingerprint_inputs()
+        changed = [name for name in input_paths if measured_inputs.get(name) != after.get(name)]
+        if changed:
+            args.error("benchmark inputs changed: " + ", ".join(changed))
+        # Every arm appends exactly once per measured round, so list position
+        # identifies the matching round even when within-round order changes.
+        paired = {name: paired_summary(values, samples["rust-native"])
+                  for name, values in samples.items() if name != "rust-native"}
+        report = {
+            "platform": {"system": platform.system(), "machine": platform.machine()},
+            "measured_input_sha256": measured_inputs,
+            "measurement_schedule": {"algorithm": SCHEDULE_VERSION, "seed": SCHEDULE_SEED},
+            "warmup_schedule": {"algorithm": SCHEDULE_VERSION, "seed": WARMUP_SEED,
+                                "rounds_per_case": WARMUP_ROUNDS},
+            "runs_per_case": cfg.n, "help_bytes": len(reference),
+            "help_sha256": hashlib.sha256(reference).hexdigest(),
+            "native_binary_bytes": native.stat().st_size,
+            "paired_against_rust_native": paired,
+            "cases": {name: {"p50_ms": round(statistics.median(values), 2),
+                             "p95_ms": round(sorted(values)[math.ceil(.95 * len(values)) - 1], 2)}
+                      for name, values in samples.items()},
+        }
+        if cfg.include_round_samples:
+            report["round_samples"] = round_samples
+        print(json.dumps(report, indent=2))
+
+
+if __name__ == "__main__":
+    main()
