@@ -129,3 +129,20 @@ test("an incomplete local catalog is unavailable in JSON and text without cachin
   expect(loadPluginConnectorCatalog(slug)?.connectors.map(({ id, required }) => [id, required]))
     .toEqual([["recovered", false]])
 })
+
+describe("projected connector IDs", () => {
+  for (const [label, rows] of [
+    ["repeated literal ID", '{id: shared, required: false}, {id: shared, required: true}'],
+    ["numeric and string ID collision", '{id: 0, required: false}, {id: "0", required: true}'],
+  ]) {
+    test(`rejects a ${label} without caching the catalog`, () => {
+      const slug = writeCatalog(`connectors: [${rows}]\n`)
+      expect(loadPluginConnectorCatalog(slug)).toBeNull()
+
+      writeFileSync(join(scratch!, slug, "assets", "connectors", "connectors.yaml"),
+        'connectors: [{id: "007"}, {id: 7}]\n')
+      expect(loadPluginConnectorCatalog(slug)?.connectors.map(({ id }) => id))
+        .toEqual(["007", "7"])
+    })
+  }
+})

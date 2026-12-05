@@ -72,6 +72,7 @@ export function loadPluginConnectorCatalog(pluginSlug: string): PluginConnectorC
       !(typeof id === "number" && Number.isFinite(id))
   })) return null
   const rows = entries as Array<Record<string, unknown>>
+  if (new Set(rows.map(row => String(row.id))).size !== rows.length) return null
   const catalog: PluginConnectorCatalog = {
     version: String(parsed.version ?? "1"),
     reference: String(parsed.reference ?? ""),
