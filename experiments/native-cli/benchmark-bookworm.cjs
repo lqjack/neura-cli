@@ -13,7 +13,14 @@ const [seedText, cpu, receiptFlag, ...extraArgs] = process.argv.slice(2);
 if (extraArgs.length || (receiptFlag !== undefined && receiptFlag !== "--include-input-receipt")) {
   throw new Error("usage: benchmark-bookworm.cjs SEED CPU [--include-input-receipt]");
 }
-let seed = Number(seedText) >>> 0;
+const initialSeed = Number(seedText);
+if (!/^\d+$/.test(seedText ?? "") || !Number.isInteger(initialSeed) || initialSeed > 0xffffffff) {
+  throw new Error("seed must be an unsigned 32-bit decimal integer");
+}
+if (!/^\d+$/.test(cpu ?? "") || !Number.isSafeInteger(Number(cpu))) {
+  throw new Error("CPU must identify one logical CPU");
+}
+let seed = initialSeed;
 const env = {HOME:"/tmp/home",USERPROFILE:"/tmp/home",PATH:"/tmp/runtime:/usr/bin:/bin",LC_ALL:"C",TZ:"UTC"};
 const checkVersion = (exe, args) => {
   const r = spawnSync(exe, args, {env, cwd:"/tmp/work", encoding:"utf8",timeout:5000});
@@ -80,7 +87,7 @@ const stats = Object.fromEntries(Object.entries(samples).map(([name,v])=>{
 if (measuredInputs && JSON.stringify(measuredInputs) !== JSON.stringify(readInputs())) {
   throw new Error("benchmark input changed during measurement");
 }
-console.log(JSON.stringify({cpu,seed:Number(seedText),versions,helpBytes:reference.length,
+console.log(JSON.stringify({cpu,seed:initialSeed,versions,helpBytes:reference.length,
   helpSha:measuredInputs ? referenceSha : fileSha("/tmp/bench/help.txt"),stats,samples,
   ...(measuredInputs ? {measuredInputSha256:measuredInputs} : {}),
 }));

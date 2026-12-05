@@ -2,7 +2,7 @@
 const assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path"),os=require("node:os");
 const vm=require("node:vm"),crypto=require("node:crypto"),{test}=require("node:test");
 const candidate=fs.readFileSync(path.join(__dirname,"benchmark-bookworm.cjs"),"utf8");
-function exercise(code,mode,flag=true) {
+function exercise(code,mode,flag=true,seed='856',cpu='2',affinity='2') {
   const root=fs.mkdtempSync(path.join(os.tmpdir(),"neura-bookworm-"));
   const f=p=>p.startsWith(root+"/")?p:path.join(root,p);
   const cli="/tmp/installed/@neuradesk/cli";
@@ -11,7 +11,7 @@ function exercise(code,mode,flag=true) {
   fs.mkdirSync(f("/tmp/installed/.bin"),{recursive:true});
   fs.symlinkSync(mode==="wrong-link"?f("/node-other"):f(cli+"/bin/neura.js"),f("/tmp/installed/.bin/neura"));
   const fileAdapter={
-    readFileSync(p,...r) {if(p==="/proc/self/status")return "Cpus_allowed_list: 2\n"; return fs.readFileSync(f(p),...r)},
+    readFileSync(p,...r) {if(p==="/proc/self/status")return "Cpus_allowed_list: "+affinity+"\n"; return fs.readFileSync(f(p),...r)},
     realpathSync(p){return fs.realpathSync(f(p))},statSync(p){return fs.statSync(f(p))},
   };
   const records=[];let calls=0,clock=0;
@@ -25,7 +25,7 @@ function exercise(code,mode,flag=true) {
   };
   let error;
   try { vm.runInNewContext(code,{__filename:"/bench.cjs",process:{execPath:mode==="wrong-node"?"/node-other":"/tmp/runtime/node",version:"v24.22.3",
-    argv:["/tmp/runtime/node","/bench.cjs","856","2",...(flag?["--include-input-receipt"]:[])]},
+    argv:["/tmp/runtime/node","/bench.cjs",seed,cpu,...(flag?["--include-input-receipt"]:[])]},
     console:{log:x=>records.push(JSON.parse(x))},require(x){return ({"node:fs":fileAdapter,"node:child_process":{spawnSync},"node:crypto":crypto,"node:perf_hooks":{performance:{now:()=>++clock}}})[x]}});
   }catch(e){error=e.message}
   fs.rmSync(root,{recursive:true,force:true});
@@ -49,4 +49,25 @@ test("wrong launcher and node are rejected before measurement",()=>{
 })
 test("changed binary or snapshot suppresses report",()=>{
   for(const mode of ["change","changed-help"]){const r=exercise(candidate,mode);assert.equal(r.calls,460);assert.equal(r.records.length,0);assert.match(r.error,/benchmark input changed/)}
+})
+
+test("invalid seed and multi-CPU inputs are refused before help measurement",()=>{
+  const badSeeds=["","-1","1.5","1e3","0x20","4294967296","not-a-number"," 856 "];
+  const checks=badSeeds.map(seed=>({seed,cpu:"2",affinity:"2",reason:/unsigned 32-bit decimal integer/}));
+  for (const cpu of ["2,3","2-3"]) checks.push({seed:"856",cpu,affinity:cpu,reason:/one logical CPU/});
+  const accepted=[];
+  for (const {seed,cpu,affinity,reason} of checks) {
+    const result=exercise(candidate,"stable",true,seed,cpu,affinity);
+    if (result.calls!==0 || result.records.length!==0 || !reason.test(result.error??"")) accepted.push({seed,cpu});
+  }
+  assert.deepEqual(accepted,[]);
+})
+test("both legal uint32 endpoints remain replayable",()=>{
+  for (const seed of ["0","4294967295"]) {
+    const result=exercise(candidate,"stable",true,seed,"19","19");
+    assert.equal(result.error,undefined);
+    assert.equal(result.calls,460);
+    assert.equal(result.records[0].seed,Number(seed));
+    assert.equal(result.records[0].cpu,"19");
+  }
 })
