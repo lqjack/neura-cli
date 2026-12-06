@@ -72,6 +72,10 @@ export function loadPluginConnectorCatalog(pluginSlug: string): PluginConnectorC
     const { id, required } = record
     if (!(typeof id === "string" && id.trim()) &&
       !(typeof id === "number" && Number.isFinite(id))) return true
+    // Do not erase malformed requirements or turn YAML values into variable names.
+    const env = record.required_env
+    if (Object.hasOwn(record, "required_env") && (!Array.isArray(env) ||
+      env.some(name => typeof name !== "string" || !name || name !== name.trim()))) return true
     // A malformed explicit flag cannot silently make a connector optional.
     return Object.hasOwn(record, "required") && typeof required !== "boolean" &&
       !(typeof required === "string" && /^(true|false)$/i.test(required.trim()))
@@ -88,7 +92,7 @@ export function loadPluginConnectorCatalog(pluginSlug: string): PluginConnectorC
       required: c.required === true ||
         (typeof c.required === "string" && c.required.trim().toLowerCase() === "true"),
       mcpServer: c.mcp_server ? String(c.mcp_server) : undefined,
-      requiredEnv: Array.isArray(c.required_env) ? c.required_env.map(String) : [],
+      requiredEnv: Array.isArray(c.required_env) ? (c.required_env as string[]) : [],
       envSource: String(c.env_source ?? "optional"),
     })),
   }

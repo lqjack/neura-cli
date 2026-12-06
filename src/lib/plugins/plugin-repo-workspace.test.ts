@@ -212,3 +212,24 @@ describe("successful catalog lookups are not snapshots for future calls", () => 
     expect(loadPluginConnectorCatalog(slug)?.connectors[0].id).toBe("alpha")
   })
 })
+
+describe("connector environment requirements", () => {
+  for (const requirement of ["null", "SAMPLE_TOKEN", "{name: SAMPLE_TOKEN}", "[42]", "[null]", '[" "]', '[" SAMPLE_TOKEN "]']) {
+    test(`rejects a malformed required_env: ${requirement}`, () => {
+      const slug = writeCatalog(`connectors: [{id: fixture, required: true, required_env: ${requirement}}]\n`)
+      expect(loadPluginConnectorCatalog(slug)).toBeNull()
+    })
+  }
+
+  test("preserves omitted, explicitly empty and named environment requirements", () => {
+    const slug = writeCatalog(`connectors:
+  - id: omitted
+  - id: empty
+    required_env: []
+  - id: named
+    required_env: [SAMPLE_TOKEN, OTHER_VALUE]
+`)
+    expect(loadPluginConnectorCatalog(slug)?.connectors.map(({ requiredEnv }) => requiredEnv))
+      .toEqual([[], [], ["SAMPLE_TOKEN", "OTHER_VALUE"]])
+  })
+})

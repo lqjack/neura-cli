@@ -63,3 +63,12 @@ test('offline installed CLI reads exact IDs and flags after an invalid file is r
   const rows = JSON.parse(result.stdout).connectors
   assert.deepEqual(rows.map(({ id, required }) => [id, required]), [['007', false], ['7', true], ['0', false]])
 })
+
+test('offline installed CLI neither erases malformed required_env nor stringifies non-string entries', opts, t => {
+  const f = withCatalog(t, 'connectors: [{id: sample, required_env: SAMPLE_TOKEN}]\n')
+  assert.equal(f.run(true).stdout, 'null\n')
+  f.update('connectors: [{id: sample, required_env: [null]}]\n')
+  assert.equal(f.run(true).stdout, 'null\n')
+  f.update('connectors: [{id: sample, required_env: [SAMPLE_TOKEN]}]\n')
+  assert.deepEqual(JSON.parse(f.run(true).stdout).connectors[0].requiredEnv, ['SAMPLE_TOKEN'])
+})
