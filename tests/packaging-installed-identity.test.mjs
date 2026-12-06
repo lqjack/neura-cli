@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 const verifier = fileURLToPath(new URL('../scripts/verify-installed-cli-identity.mjs', import.meta.url));
 
-for (const fault of [null, 'installed version', 'launcher', 'archive', 'launcher mode', 'launcher header', 'installed root', 'manifest byte drift', 'bin/neura.js', 'src/cli.ts']) {
+for (const fault of [null, 'installed version', 'launcher', 'missing launcher', 'dangling launcher', 'archive', 'launcher mode', 'launcher header', 'installed root', 'manifest byte drift', 'bin/neura.js', 'src/cli.ts']) {
   test(`bind the offline smoke identity: ${fault ?? 'matched'}`, {skip: process.platform === 'win32'}, () => {
     const scratch = mkdtempSync(join(tmpdir(), 'neura-installed-identity-'));
     try {
@@ -59,6 +59,12 @@ for (const fault of [null, 'installed version', 'launcher', 'archive', 'launcher
       } else if (fault === 'launcher') {
         rmSync(bin);
         symlinkSync(join(pkg, 'bin', 'neura.js'), bin);
+      } else if (fault === 'missing launcher' || fault === 'dangling launcher') {
+        rmSync(bin);
+        if (fault === 'dangling launcher') symlinkSync(join(scratch, 'not-installed'), bin);
+        const launched = spawnSync(bin, [], { cwd: scratch, env, encoding: 'utf8', timeout: 5000 });
+        assert.equal(launched.error?.code, 'ENOENT');
+        assert.equal(launched.stdout ?? '', '');
       } else if (fault === 'launcher mode') {
         chmodSync(join(installed, 'bin', 'neura.js'), 0o644);
         const denied = spawnSync(bin, [], { cwd: scratch, env, encoding: 'utf8', timeout: 5000 });
@@ -93,6 +99,8 @@ for (const fault of [null, 'installed version', 'launcher', 'archive', 'launcher
         assert.equal(launched.stdout, version + '\n');
       } else {
         const reason = { 'installed version': 'manifest identity', launcher: 'does not resolve',
+                         'missing launcher': 'installed neura launcher is missing or has a broken link',
+                         'dangling launcher': 'installed neura launcher is missing or has a broken link',
                          archive: 'does not match the pack receipt', 'launcher mode': 'installed neura launcher is not executable', 'installed root': 'unexpected installed CLI package path',
                          'launcher header': 'installed neura launcher is missing its Node interpreter line',
                          'manifest byte drift': 'installed CLI entry differs from the staged archive: package.json',

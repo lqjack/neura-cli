@@ -18,7 +18,14 @@ if (pack.name !== '@neuradesk/cli' || typeof pack.version !== 'string' || !pack.
   throw Error('installed CLI manifest identity does not match the packed CLI');
 }
 const expected = join(installedRoot, 'bin', 'neura.js');
-const launcher = realpathSync(join(prefix, 'node_modules', '.bin', 'neura'));
+const binPath = join(prefix, 'node_modules', '.bin', 'neura');
+let launcher;
+try {
+  launcher = realpathSync(binPath);
+} catch (error) {
+  if (error?.code !== 'ENOENT') throw error;
+  throw Error('installed neura launcher is missing or has a broken link', { cause: error });
+}
 if (launcher !== expected) {
   throw Error('installed neura launcher does not resolve to the packed CLI entry');
 }
