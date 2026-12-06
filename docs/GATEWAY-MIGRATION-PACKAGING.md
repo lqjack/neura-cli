@@ -45,8 +45,10 @@ dispatcher runs even if help uses a lightweight entry. Both commands run from
 an unrelated directory with an isolated home and no inherited credentials or
 gateway variables. Before launch, the POSIX smoke verifies the installed
 package manifest, npm symlink target and staged archive SHA-256. It matches the
-installed bytes of `package.json`, `bin/neura.js` and `src/cli.ts` against their
-exact archive members (using `tar` with gzip and stdout support). The resolved
+installed bytes of `package.json`, `bin/neura.js`, `tsconfig.json`,
+`src/cli.ts` and its two environment bootstrap files against their exact archive
+members (using `tar` with gzip and stdout support). The packaged TypeScript
+configuration binds the `@/*` alias used by the Bun dispatcher. The resolved
 POSIX launcher must also be executable by the smoke process and start with the
 package's exact `#!/usr/bin/env node` line with an LF terminator. A direct Node
 invocation is not a substitute for launching npm's installed bin. This is not a

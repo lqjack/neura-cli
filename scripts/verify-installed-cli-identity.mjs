@@ -33,8 +33,8 @@ const digest = createHash('sha256').update(readFileSync(archive)).digest('hex');
 if (digest !== pack.digest) {
   throw Error('staged CLI archive does not match the pack receipt');
 }
-// Include the environment bootstrap reached by src/cli.ts before dotenv.
-for (const entry of ['package.json', 'bin/neura.js', 'src/cli.ts',
+// Bind the package-local compiler paths and the environment bootstrap used by Bun.
+for (const entry of ['package.json', 'bin/neura.js', 'tsconfig.json', 'src/cli.ts',
                       'src/load-env.ts', 'src/lib/neura-cli/load-cli-env.ts']) {
   const packedBytes = execFileSync('tar', ['-xOf', archive, 'package/' + entry]);
   const installedPath = join(installedRoot, entry);
