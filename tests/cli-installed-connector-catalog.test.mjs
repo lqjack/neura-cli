@@ -1,0 +1,65 @@
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { isAbsolute, join } from 'node:path'
+import { test } from 'node:test'
+
+const installed = process.env.NEURA_INSTALLED_BIN
+const opts = { skip: !installed && 'set NEURA_INSTALLED_BIN to the offline installed launcher' }
+
+function withCatalog(t, contents) {
+  assert(isAbsolute(installed), 'installed launcher path must be absolute')
+  assert.match(realpathSync(installed), /[/\\]node_modules[/\\]@neuradesk[/\\]cli[/\\]bin[/\\]neura\.js$/)
+  const root = mkdtempSync(join(tmpdir(), 'neura-installed-catalog-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const slug = 'synthetic-connector-test'
+  const plugins = join(root, 'plugins')
+  const cwd = join(root, 'unrelated-cwd')
+  const home = join(root, 'home')
+  const assets = join(plugins, slug, 'assets', 'connectors')
+  mkdirSync(cwd)
+  mkdirSync(home)
+  mkdirSync(assets, { recursive: true })
+  const update = yaml => writeFileSync(join(assets, 'connectors.yaml'), yaml)
+  if (contents !== null) update(contents)
+  return {
+    slug, update,
+    run(json) {
+      const result = spawnSync(installed, ['connector', 'list', '--plugin', slug, ...(json ? ['--json'] : [])],
+        { cwd, env: { HOME: home, PATH: process.env.PATH, NEURA_PLUGIN_BUNDLE_ROOT: plugins },
+          encoding: 'utf8', timeout: 10_000 })
+      assert.equal(result.error, undefined)
+      assert.equal(result.status, 0, result.stderr)
+      return result
+    },
+  }
+}
+
+for (const [name, contents] of [
+  ['missing file', null],
+  ['malformed YAML', 'connectors: [\n'],
+  ['explicit null collection', 'connectors: null\n'],
+  ['duplicate projected ID', 'connectors: [{id: 0}, {id: "0"}]\n'],
+  ['invalid required flag', 'connectors: [{id: "otherwise valid", required: "maybe"}]\n'],
+]) {
+  test('offline installed CLI reports an unavailable catalog for ' + name, opts, t => {
+    const f = withCatalog(t, contents)
+    const json = f.run(true)
+    assert.equal(json.stdout, 'null\n')
+    assert.equal(json.stderr, '')
+    const text = f.run(false)
+    assert.equal(text.stdout, '')
+    assert(text.stderr.includes('(no assets/connectors/connectors.yaml for ' + f.slug + ')'))
+  })
+}
+
+test('offline installed CLI reads exact IDs and flags after an invalid file is repaired', opts, t => {
+  const f = withCatalog(t, 'connectors: [\n')
+  assert.equal(f.run(true).stdout, 'null\n')
+  f.update('connectors: [{id: "007", required: "false"}, {id: 7, required: " TRUE "}, {id: 0}]\n')
+  const result = f.run(true)
+  assert.equal(result.stderr, '')
+  const rows = JSON.parse(result.stdout).connectors
+  assert.deepEqual(rows.map(({ id, required }) => [id, required]), [['007', false], ['7', true], ['0', false]])
+})
