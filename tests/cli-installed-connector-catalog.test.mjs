@@ -89,3 +89,11 @@ test('offline installed CLI treats structured metadata as unavailable, then read
   assert.equal(result.version, '2')
   assert.equal(result.connectors[0].label, 'display')
 })
+
+test('offline installed CLI separates an unresolved alias from a valid alias', opts, t => {
+  const f = withCatalog(t, 'connectors: [{id: sample, label: *display}]\n')
+  assert.equal(f.run(true).stdout, 'null\n')
+  assert.equal(f.run(false).stdout, '')
+  f.update('label: &display valid\nconnectors: [{id: sample, label: *display}]\n')
+  assert.equal(JSON.parse(f.run(true).stdout).connectors[0].label, 'valid')
+})

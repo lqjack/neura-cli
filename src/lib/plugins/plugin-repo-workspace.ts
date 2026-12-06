@@ -7,7 +7,7 @@ import path from "path"
 import type { ParsedRepository } from "@/lib/delivery/parse-repo-url"
 import { getNeuraHomeDir } from "@/lib/plugins/neura-workspace"
 import { repoWorkspaceDir } from "@/lib/plugins/neura-workspace"
-import { parse as parseYaml, YAMLParseError } from "yaml"
+import { parse as parseYaml, parseDocument, visit, YAMLParseError } from "yaml"
 
 export type PluginConnectorDef = {
   id: string
@@ -46,6 +46,26 @@ function isCatalogMetadataScalar(value: unknown): boolean {
     (typeof value === "number" && Number.isFinite(value))
 }
 
+// YAML distinguishes malformed syntax from unresolved aliases during conversion.
+function hasUnresolvedAlias(raw: string): boolean {
+  const document = parseDocument(raw, { uniqueKeys: true })
+  if (document.errors.length > 0) return false
+  const previousAnchors = new Set<string>()
+  let unresolved = false
+  visit(document, {
+    Value(_key, node) {
+      if (node.anchor !== undefined) previousAnchors.add(node.anchor)
+    },
+    Alias(_key, node) {
+      if (!previousAnchors.has(node.source)) {
+        unresolved = true
+        return visit.BREAK
+      }
+    },
+  })
+  return unresolved
+}
+
 export function loadPluginConnectorCatalog(pluginSlug: string): PluginConnectorCatalog | null {
   const slug = pluginSlug.trim()
   const file = path.join(pluginBundleRoot(slug), "assets", "connectors", "connectors.yaml")
@@ -64,7 +84,7 @@ export function loadPluginConnectorCatalog(pluginSlug: string): PluginConnectorC
     // The Bun parser can discard an earlier value before validation sees it.
     document = parseYaml(raw, { uniqueKeys: true })
   } catch (error) {
-    if (error instanceof YAMLParseError) {
+    if (error instanceof YAMLParseError || (error instanceof ReferenceError && hasUnresolvedAlias(raw))) {
       return null
     }
     throw error

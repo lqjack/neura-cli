@@ -280,3 +280,24 @@ describe("connector catalog metadata scalars", () => {
     })
   })
 })
+
+describe("connector catalog alias references", () => {
+  for (const [label, yaml] of [
+    ["missing anchor", "connectors: [{id: sample, label: *display}]\n"],
+    ["anchor defined later", "connectors: [{id: sample, label: *display}]\nlabel: &display valid\n"],
+  ]) {
+    test(`treats a ${label} as unavailable and retries the corrected file`, () => {
+      const slug = writeCatalog(yaml)
+      expect(loadPluginConnectorCatalog(slug)).toBeNull()
+      writeFileSync(join(scratch!, slug, "assets", "connectors", "connectors.yaml"),
+        "label: &display valid\nconnectors: [{id: sample, label: *display}]\n")
+      expect(loadPluginConnectorCatalog(slug)?.connectors[0].label).toBe("valid")
+    })
+  }
+
+  test("does not change valid aliases or quoted values beginning with an asterisk", () => {
+    const slug = writeCatalog('labels: {one: &one aliased}\nconnectors: [{id: "*not-alias", label: *one}]\n')
+    expect(loadPluginConnectorCatalog(slug)?.connectors.map(({ id, label }) => [id, label]))
+      .toEqual([["*not-alias", "aliased"]])
+  })
+})
