@@ -7,7 +7,7 @@ import path from "path"
 import type { ParsedRepository } from "@/lib/delivery/parse-repo-url"
 import { getNeuraHomeDir } from "@/lib/plugins/neura-workspace"
 import { repoWorkspaceDir } from "@/lib/plugins/neura-workspace"
-import { parseYamlCompat } from "@/lib/utils/parse-yaml-compat"
+import { parse as parseYaml, YAMLParseError } from "yaml"
 
 export type PluginConnectorDef = {
   id: string
@@ -55,10 +55,11 @@ export function loadPluginConnectorCatalog(pluginSlug: string): PluginConnectorC
   }
   let document: unknown
   try {
-    document = parseYamlCompat(raw)
+    // Use the same single-document, unique-key parser on every runtime.
+    // The Bun parser can discard an earlier value before validation sees it.
+    document = parseYaml(raw, { uniqueKeys: true })
   } catch (error) {
-    // Bun reports syntax failures as SyntaxError; the Node fallback uses YAMLParseError.
-    if (error instanceof SyntaxError || (error instanceof Error && error.name === "YAMLParseError")) {
+    if (error instanceof YAMLParseError) {
       return null
     }
     throw error

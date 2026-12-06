@@ -72,3 +72,10 @@ test('offline installed CLI neither erases malformed required_env nor stringifie
   f.update('connectors: [{id: sample, required_env: [SAMPLE_TOKEN]}]\n')
   assert.deepEqual(JSON.parse(f.run(true).stdout).connectors[0].requiredEnv, ['SAMPLE_TOKEN'])
 })
+
+test('offline installed CLI rejects ambiguous YAML mapping keys, then reads the repair', opts, t => {
+  const f = withCatalog(t, 'connectors: [{id: sample, required: true, required: false}]\n')
+  assert.equal(f.run(true).stdout, 'null\n')
+  f.update('connectors: [{id: sample, required: true}]\n')
+  assert.equal(JSON.parse(f.run(true).stdout).connectors[0].required, true)
+})

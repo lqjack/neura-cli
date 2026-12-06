@@ -233,3 +233,22 @@ describe("connector environment requirements", () => {
       .toEqual([[], [], ["SAMPLE_TOKEN", "OTHER_VALUE"]])
   })
 })
+
+describe("connector catalog YAML mapping keys", () => {
+  for (const [label, yaml] of [
+    ["collection redirection", "connectors: [{id: first}]\nconnectors: [{id: second}]\n"],
+    ["duplicate row fields", "connectors: [{id: fixture, required: true, required: false}]\n"],
+    ["quoted equivalent key", 'connectors: [{id: fixture, "id": replacement}]\n'],
+    ["environment declaration conflict", "connectors: [{id: fixture, required_env: [FIRST], required_env: [SECOND]}]\n"],
+  ]) {
+    test(`does not choose a value for ${label}`, () => {
+      expect(loadPluginConnectorCatalog(writeCatalog(yaml))).toBeNull()
+    })
+  }
+
+  test("keeps repeated keys across distinct YAML mappings", () => {
+    const slug = writeCatalog("connectors: [{id: first, required: true}, {id: second, required: false}]\n")
+    expect(loadPluginConnectorCatalog(slug)?.connectors.map(({ id, required }) => [id, required]))
+      .toEqual([["first", true], ["second", false]])
+  })
+})
