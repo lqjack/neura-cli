@@ -79,3 +79,13 @@ test('offline installed CLI rejects ambiguous YAML mapping keys, then reads the 
   f.update('connectors: [{id: sample, required: true}]\n')
   assert.equal(JSON.parse(f.run(true).stdout).connectors[0].required, true)
 })
+
+test('offline installed CLI treats structured metadata as unavailable, then reads the repair', opts, t => {
+  const f = withCatalog(t, 'connectors: [{id: sample, label: {name: display}}]\n')
+  assert.equal(f.run(true).stdout, 'null\n')
+  assert.equal(f.run(false).stdout, '')
+  f.update('version: 2\nconnectors: [{id: sample, label: display}]\n')
+  const result = JSON.parse(f.run(true).stdout)
+  assert.equal(result.version, '2')
+  assert.equal(result.connectors[0].label, 'display')
+})

@@ -41,6 +41,11 @@ export function defaultWorkspacePath(
   return repoWorkspaceDir(owner, repo)
 }
 
+function isCatalogMetadataScalar(value: unknown): boolean {
+  return value == null || typeof value === "string" || typeof value === "boolean" ||
+    (typeof value === "number" && Number.isFinite(value))
+}
+
 export function loadPluginConnectorCatalog(pluginSlug: string): PluginConnectorCatalog | null {
   const slug = pluginSlug.trim()
   const file = path.join(pluginBundleRoot(slug), "assets", "connectors", "connectors.yaml")
@@ -66,10 +71,13 @@ export function loadPluginConnectorCatalog(pluginSlug: string): PluginConnectorC
   }
   if (document == null || typeof document !== "object" || Array.isArray(document)) return null
   const parsed = document as Record<string, unknown>
+  if (!["version", "reference"].every(key => isCatalogMetadataScalar(parsed[key]))) return null
   const entries: unknown = Object.hasOwn(parsed, "connectors") ? parsed.connectors : []
   if (!Array.isArray(entries) || entries.some((row) => {
     if (row == null || typeof row !== "object" || Array.isArray(row)) return true
     const record = row as Record<string, unknown>
+    if (!["label", "description", "mcp_server", "env_source"].every(key =>
+      isCatalogMetadataScalar(record[key]))) return true
     const { id, required } = record
     if (!(typeof id === "string" && id.trim()) &&
       !(typeof id === "number" && Number.isFinite(id))) return true

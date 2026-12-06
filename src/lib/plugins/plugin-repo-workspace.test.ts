@@ -252,3 +252,31 @@ describe("connector catalog YAML mapping keys", () => {
       .toEqual([["first", true], ["second", false]])
   })
 })
+
+describe("connector catalog metadata scalars", () => {
+  for (const yaml of [
+    "version: {major: 1}\nconnectors: [{id: sample}]\n",
+    "reference: [alpha, beta]\nconnectors: [{id: sample}]\n",
+    "connectors: [{id: sample, label: {name: alpha}}]\n",
+    "connectors: [{id: sample, description: [alpha, beta]}]\n",
+    "connectors: [{id: sample, mcp_server: {name: alpha}}]\n",
+    "connectors: [{id: sample, env_source: .inf}]\n",
+  ]) {
+    test(`rejects nonscalar or nonfinite metadata: ${yaml.trim()}`, () => {
+      expect(loadPluginConnectorCatalog(writeCatalog(yaml))).toBeNull()
+    })
+  }
+
+  test("preserves existing scalar conversions and null defaults", () => {
+    const slug = writeCatalog(
+      "version: 2\nreference: false\n" +
+      "connectors: [{id: sample, label: null, description: true, mcp_server: null, env_source: 0}]\n"
+    )
+    const catalog = loadPluginConnectorCatalog(slug)
+    expect(catalog?.version).toBe("2")
+    expect(catalog?.reference).toBe("false")
+    expect(catalog?.connectors[0]).toMatchObject({
+      label: "sample", description: "true", mcpServer: undefined, envSource: "0",
+    })
+  })
+})
