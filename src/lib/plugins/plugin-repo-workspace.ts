@@ -2,7 +2,7 @@
  * CLI standalone slice — connector catalog from local plugin bundles only (no DB).
  * Synced to independent neura-cli repo as plugin-repo-workspace.ts.
  */
-import { existsSync, readFileSync } from "fs"
+import { readFileSync } from "fs"
 import path from "path"
 import type { ParsedRepository } from "@/lib/delivery/parse-repo-url"
 import { getNeuraHomeDir } from "@/lib/plugins/neura-workspace"
@@ -25,8 +25,6 @@ export type PluginConnectorCatalog = {
   connectors: PluginConnectorDef[]
 }
 
-const catalogCache = new Map<string, PluginConnectorCatalog>()
-
 /** Root for plugin bundles — set NEURA_PLUGIN_BUNDLE_ROOT to llm-gateway/plugins in dev. */
 export function pluginBundleRoot(pluginSlug: string): string {
   const root =
@@ -45,13 +43,16 @@ export function defaultWorkspacePath(
 
 export function loadPluginConnectorCatalog(pluginSlug: string): PluginConnectorCatalog | null {
   const slug = pluginSlug.trim()
-  const cached = catalogCache.get(slug)
-  if (cached) return cached
-
   const file = path.join(pluginBundleRoot(slug), "assets", "connectors", "connectors.yaml")
-  if (!existsSync(file)) return null
-
-  const raw = readFileSync(file, "utf-8")
+  // Read the selected bundle on each call. A previously valid catalog says
+  // nothing about the current root, contents, or availability.
+  let raw: string
+  try {
+    raw = readFileSync(file, "utf-8")
+  } catch (error) {
+    if (error instanceof Error && (error as NodeJS.ErrnoException).code === "ENOENT") return null
+    throw error
+  }
   let document: unknown
   try {
     document = parseYamlCompat(raw)
@@ -77,7 +78,7 @@ export function loadPluginConnectorCatalog(pluginSlug: string): PluginConnectorC
   })) return null
   const rows = entries as Array<Record<string, unknown>>
   if (new Set(rows.map(row => String(row.id))).size !== rows.length) return null
-  const catalog: PluginConnectorCatalog = {
+  return {
     version: String(parsed.version ?? "1"),
     reference: String(parsed.reference ?? ""),
     connectors: rows.map((c) => ({
@@ -91,8 +92,6 @@ export function loadPluginConnectorCatalog(pluginSlug: string): PluginConnectorC
       envSource: String(c.env_source ?? "optional"),
     })),
   }
-  catalogCache.set(slug, catalog)
-  return catalog
 }
 
 export function buildConnectorEnvForRepo(

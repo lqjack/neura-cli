@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
 import { fileURLToPath } from "node:url"
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { loadPluginConnectorCatalog } from "./plugin-repo-workspace"
@@ -168,4 +168,47 @@ describe("explicit required flags", () => {
         .toEqual([["stable", false], ["demo", true]])
     })
   }
+})
+
+describe("successful catalog lookups are not snapshots for future calls", () => {
+  function currentFile(slug: string) {
+    return join(scratch!, slug, "assets", "connectors", "connectors.yaml")
+  }
+
+  test("a same-length edit and the original timestamps still expose the new catalog", () => {
+    const slug = writeCatalog("connectors: [{id: alpha}]\n")
+    expect(loadPluginConnectorCatalog(slug)?.connectors[0].id).toBe("alpha")
+    const file = currentFile(slug)
+    const { atime, mtime } = statSync(file)
+    writeFileSync(file, "connectors: [{id: bravo}]\n")
+    utimesSync(file, atime, mtime)
+    expect(loadPluginConnectorCatalog(slug)?.connectors[0].id).toBe("bravo")
+  })
+
+  test("current invalid content stays unavailable after a successful read", () => {
+    const slug = writeCatalog("connectors: [{id: alpha}]\n")
+    expect(loadPluginConnectorCatalog(slug)?.connectors[0].id).toBe("alpha")
+    writeFileSync(currentFile(slug), "connectors: [\n")
+    expect(loadPluginConnectorCatalog(slug)).toBeNull()
+  })
+
+  test("removal does not retain a prior connector list", () => {
+    const slug = writeCatalog("connectors: [{id: alpha}]\n")
+    expect(loadPluginConnectorCatalog(slug)?.connectors[0].id).toBe("alpha")
+    rmSync(currentFile(slug))
+    expect(loadPluginConnectorCatalog(slug)).toBeNull()
+  })
+
+  test("the same slug follows the currently selected bundle root", () => {
+    const slug = writeCatalog("connectors: [{id: alpha}]\n")
+    expect(loadPluginConnectorCatalog(slug)?.connectors[0].id).toBe("alpha")
+    const otherRoot = join(scratch!, "alternate")
+    const other = join(otherRoot, slug, "assets", "connectors")
+    mkdirSync(other, { recursive: true })
+    writeFileSync(join(other, "connectors.yaml"), "connectors: [{id: bravo}]\n")
+    process.env.NEURA_PLUGIN_BUNDLE_ROOT = otherRoot
+    expect(loadPluginConnectorCatalog(slug)?.connectors[0].id).toBe("bravo")
+    process.env.NEURA_PLUGIN_BUNDLE_ROOT = scratch
+    expect(loadPluginConnectorCatalog(slug)?.connectors[0].id).toBe("alpha")
+  })
 })
