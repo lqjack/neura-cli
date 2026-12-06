@@ -1,6 +1,7 @@
 """Offline acceptance for the measurement preflight; no timing assertions."""
 from collections import Counter
 import hashlib
+from decimal import Decimal
 import json
 import os
 from pathlib import Path
@@ -139,6 +140,13 @@ class BenchmarkPreflight(unittest.TestCase):
             self.assertEqual(comparison["rust_slower_rounds"], sum(d < 0 for d in deltas))
         default = self.replay()
         self.assertEqual(default.returncode, 0, default.stderr)
+        gate = report["single_run_short_command_p95_vs_rust"]
+        self.assertEqual(set(gate), {"bun-direct", "npm-wrapper"})
+        for label, row in gate.items():
+            base, native = (sorted(samples[k])[18] for k in (label, "rust-native"))
+            self.assertEqual((row["baseline_p95_ms"], row["rust_p95_ms"]), (base, native))
+            meets = Decimal(str(native)) * 100 <= Decimal(str(base)) * 70
+            self.assertEqual(row["status"], "meets_single_run_target" if meets else "below_single_run_target")
         self.assertNotIn("round_samples", json.loads(default.stdout))
 
     def test_opt_in_round_samples_do_not_leak_failed_receipt(self):
@@ -280,6 +288,33 @@ class BenchmarkPreflight(unittest.TestCase):
                     self.assertEqual(result.returncode, 2, result.stderr)
                     self.assertEqual(result.stdout, "")
                     self.assertIn(f"--{runtime} and --native must name different executables", result.stderr)
+
+
+class ShortCommandP95(unittest.TestCase):
+    def test_rounding_does_not_move_either_side_of_the_target(self):
+        for native, status in (
+                (.70012, "below_single_run_target"),
+                (.7, "meets_single_run_target"),
+                (.69962, "meets_single_run_target")):
+            with self.subTest(native=native):
+                self.assertEqual(round(native, 2), .70)
+                row = benchmark.short_command_p95([1.] * 20, [native] * 20)
+                self.assertEqual(row["status"], status)
+                self.assertEqual(row["rust_p95_ms"], native)
+
+    def test_pairwise_savings_do_not_replace_marginal_percentiles(self):
+        baseline = [2.] * 18 + [3., 3.]
+        native = [1.] * 18 + [4., 4.]
+        self.assertGreater(benchmark.paired_summary(baseline, native)["p95_delta_ms"], 0)
+        result = benchmark.short_command_p95(baseline, native)
+        self.assertEqual((result["baseline_p95_ms"], result["rust_p95_ms"]), (3., 4.))
+        self.assertEqual(result["status"], "below_single_run_target")
+
+    def test_invalid_or_incomplete_samples_do_not_report_a_target_result(self):
+        for baseline, native in (([], []), ([1., 2.], [1.]), ([0.], [0.]), ([1.], [-1.]),
+                                 ([1., float("nan")], [.5, .5]), ([float("inf")], [.5])):
+            with self.subTest(baseline=baseline, native=native):
+                self.assertEqual(benchmark.short_command_p95(baseline, native), {"status": "unavailable"})
 
 
 if __name__ == "__main__":

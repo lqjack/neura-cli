@@ -12,6 +12,7 @@ import statistics
 import subprocess
 import tempfile
 import time
+from decimal import Decimal
 
 
 def fingerprint(path):
@@ -57,6 +58,33 @@ def paired_summary(baseline, rust_native):
         "rust_faster_rounds": sum(delta > 0 for delta in deltas),
         "tie_rounds": sum(delta == 0 for delta in deltas),
         "rust_slower_rounds": sum(delta < 0 for delta in deltas),
+    }
+
+
+def marginal_p95(values):
+    return sorted(values)[math.ceil(.95 * len(values)) - 1]
+
+
+def short_command_p95(baseline, rust_native):
+    """One matching run, not the multi-run/platform adoption decision."""
+    unavailable = {"status": "unavailable"}
+    if not baseline or len(baseline) != len(rust_native):
+        return unavailable
+    if any(not math.isfinite(value) or value < 0 for arm in (baseline, rust_native) for value in arm):
+        return unavailable
+    baseline_p95 = marginal_p95(baseline)
+    if baseline_p95 <= 0:
+        return unavailable
+    rust_p95 = marginal_p95(rust_native)
+    base_exact = Decimal(str(baseline_p95))
+    native_exact = Decimal(str(rust_p95))
+    meets_target = native_exact * 100 <= base_exact * 70
+    return {
+        "status": "meets_single_run_target" if meets_target else "below_single_run_target",
+        "baseline_p95_ms": baseline_p95,
+        "rust_p95_ms": rust_p95,
+        "reduction_pct": float((1 - native_exact / base_exact) * 100),
+        "target_reduction_pct": 30,
     }
 
 
@@ -163,8 +191,12 @@ def main():
             "help_sha256": hashlib.sha256(reference).hexdigest(),
             "native_binary_bytes": native.stat().st_size,
             "paired_against_rust_native": paired,
+            "single_run_short_command_p95_vs_rust": {
+                name: short_command_p95(samples[name], samples["rust-native"])
+                for name in ("npm-wrapper", "bun-direct")
+            },
             "cases": {name: {"p50_ms": round(statistics.median(values), 2),
-                             "p95_ms": round(sorted(values)[math.ceil(.95 * len(values)) - 1], 2)}
+                             "p95_ms": round(marginal_p95(values), 2)}
                       for name, values in samples.items()},
         }
         if cfg.include_round_samples:

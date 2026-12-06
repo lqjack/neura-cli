@@ -478,7 +478,11 @@ independently, sort its elapsed samples and use index `ceil(0.95*n)-1`.
 Compare Rust with each actual CLI baseline separately:
 `100 * (1 - rust_p95 / baseline_p95)`. Apply the 30% benchmark to unrounded
 values, not the displayed two-decimal values. Missing raw samples or a
-nonpositive baseline p95 make this comparison unavailable.
+nonpositive baseline p95 make this comparison unavailable. The Python report
+includes `single_run_short_command_p95_vs_rust` for `bun-direct` and
+`npm-wrapper` using the measured unrounded marginal values. This is not a
+CI threshold or an adoption decision, and it does not evaluate the lightweight
+synthetic control. Use `--include-round-samples` for independent recomputation.
 
 `paired_against_rust_native.p95_delta_ms` is instead the upper percentile of
 per-round savings. It can be positive even when Rust's own p95 is worse.
