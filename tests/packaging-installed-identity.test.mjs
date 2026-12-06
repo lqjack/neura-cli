@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 const verifier = fileURLToPath(new URL('../scripts/verify-installed-cli-identity.mjs', import.meta.url));
 
-for (const fault of [null, 'installed version', 'launcher', 'archive', 'installed root', 'manifest byte drift', 'bin/neura.js', 'src/cli.ts']) {
+for (const fault of [null, 'installed version', 'launcher', 'missing launcher', 'dangling launcher', 'archive', 'launcher mode', 'launcher header', 'installed root', 'manifest byte drift', 'bin/neura.js', 'src/cli.ts', 'src/load-env.ts', 'src/lib/neura-cli/load-cli-env.ts', 'tsconfig.json']) {
   test(`bind the offline smoke identity: ${fault ?? 'matched'}`, {skip: process.platform === 'win32'}, () => {
     const scratch = mkdtempSync(join(tmpdir(), 'neura-installed-identity-'));
     try {
@@ -21,13 +21,20 @@ for (const fault of [null, 'installed version', 'launcher', 'archive', 'installe
       const version = '0.1.2';
       const manifest = { name, version, bin: { neura: './bin/neura.js' } };
       mkdirSync(join(pkg, 'bin'), { recursive: true });
-      mkdirSync(join(pkg, 'src'));
+      mkdirSync(join(pkg, 'src', 'lib', 'neura-cli'), { recursive: true });
       mkdirSync(prefix);
       writeFileSync(join(pkg, 'package.json'), JSON.stringify(manifest));
+      const header = fault === 'launcher header' ? '' : '#!/usr/bin/env node\n';
       writeFileSync(join(pkg, 'bin', 'neura.js'),
-                    '#!/usr/bin/env node\nconsole.log(require("../package.json").version);\n', { mode: 0o755 });
+                    header + 'console.log(require("../package.json").version);\n', { mode: 0o755 });
       writeFileSync(join(pkg, 'src', 'cli.ts'), 'export const fixture = true;\n');
 
+      writeFileSync(join(pkg, 'src', 'load-env.ts'), 'import "./lib/neura-cli/load-cli-env";\n');
+      writeFileSync(join(pkg, 'src', 'lib', 'neura-cli', 'load-cli-env.ts'), 'export const local = true;\n');
+
+      writeFileSync(join(pkg, 'tsconfig.json'), JSON.stringify({
+        compilerOptions: { baseUrl: '.', paths: { '@/*': ['./src/*'] } },
+      }));
       const env = { PATH: process.env.PATH, HOME: scratch, npm_config_cache: join(scratch, 'npm-cache') };
       const npm = (args, cwd) => {
         const run = spawnSync('npm', args, { cwd, env, encoding: 'utf8', timeout: 5000 });
@@ -58,6 +65,27 @@ for (const fault of [null, 'installed version', 'launcher', 'archive', 'installe
       } else if (fault === 'launcher') {
         rmSync(bin);
         symlinkSync(join(pkg, 'bin', 'neura.js'), bin);
+      } else if (fault === 'missing launcher' || fault === 'dangling launcher') {
+        rmSync(bin);
+        if (fault === 'dangling launcher') symlinkSync(join(scratch, 'not-installed'), bin);
+        const launched = spawnSync(bin, [], { cwd: scratch, env, encoding: 'utf8', timeout: 5000 });
+        assert.equal(launched.error?.code, 'ENOENT');
+        assert.equal(launched.stdout ?? '', '');
+      } else if (fault === 'launcher mode') {
+        chmodSync(join(installed, 'bin', 'neura.js'), 0o644);
+        const denied = spawnSync(bin, [], { cwd: scratch, env, encoding: 'utf8', timeout: 5000 });
+        assert.equal(denied.error?.code, 'EACCES');
+      } else if (fault === 'launcher header') {
+        // The correctly installed JavaScript works under Node, but not as the npm bin.
+        const interpreted = spawnSync(process.execPath, [bin], { cwd: scratch, env, encoding: 'utf8', timeout: 5000 });
+        assert.ifError(interpreted.error);
+        assert.equal(interpreted.status, 0, interpreted.stderr);
+        assert.equal(interpreted.stdout, version + '\n');
+        const launched = spawnSync(bin, [], { cwd: scratch, env, encoding: 'utf8', timeout: 5000 });
+        assert.ok(launched.error || launched.status !== 0);
+        assert.equal(launched.stdout, '');
+      } else if (fault === 'tsconfig.json') {
+        writeFileSync(join(installed, fault), '{}\n');
       } else if (fault === 'archive') {
         writeFileSync(archive, 'changed');
       } else if (fault) {
@@ -79,10 +107,16 @@ for (const fault of [null, 'installed version', 'launcher', 'archive', 'installe
         assert.equal(launched.stdout, version + '\n');
       } else {
         const reason = { 'installed version': 'manifest identity', launcher: 'does not resolve',
-                         archive: 'does not match the pack receipt', 'installed root': 'unexpected installed CLI package path',
+                         'missing launcher': 'installed neura launcher is missing or has a broken link',
+                         'dangling launcher': 'installed neura launcher is missing or has a broken link',
+                         archive: 'does not match the pack receipt', 'launcher mode': 'installed neura launcher is not executable', 'installed root': 'unexpected installed CLI package path',
+                         'launcher header': 'installed neura launcher is missing its Node interpreter line',
                          'manifest byte drift': 'installed CLI entry differs from the staged archive: package.json',
                          'bin/neura.js': 'installed CLI entry differs from the staged archive: bin/neura.js',
-                         'src/cli.ts': 'installed CLI entry differs from the staged archive: src/cli.ts' };
+                         'src/cli.ts': 'installed CLI entry differs from the staged archive: src/cli.ts',
+                         'src/load-env.ts': 'installed CLI entry differs from the staged archive: src/load-env.ts',
+                         'src/lib/neura-cli/load-cli-env.ts': 'installed CLI entry differs from the staged archive: src/lib/neura-cli/load-cli-env.ts',
+                         'tsconfig.json': 'installed CLI entry differs from the staged archive: tsconfig.json' };
         assert.notEqual(run.status, 0);
         assert.equal(run.stdout, '');
         assert.ok(run.stderr.includes(reason[fault]), run.stderr);
