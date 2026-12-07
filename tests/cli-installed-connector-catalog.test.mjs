@@ -112,3 +112,11 @@ test('offline installed CLI rejects malformed UTF-8 then reads valid Unicode', o
   assert.equal(accepted.connectors[0].id, '有效')
   assert.equal(accepted.connectors[0].label, '\uFFFD')
 })
+
+test('offline installed CLI refuses a rounded integer ID and retains its quoted repair', opts, t => {
+  const f = withCatalog(t, 'connectors: [{id: 9007199254740993}]\n')
+  assert.equal(f.run(true).stdout, 'null\n')
+  assert.equal(f.run(false).stdout, '')
+  f.update('connectors: [{id: "9007199254740993"}]\n')
+  assert.equal(JSON.parse(f.run(true).stdout).connectors[0].id, '9007199254740993')
+})

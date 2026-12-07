@@ -107,8 +107,11 @@ export function loadPluginConnectorCatalog(pluginSlug: string): PluginConnectorC
     if (!["label", "description", "mcp_server", "env_source"].every(key =>
       isCatalogMetadataScalar(record[key]))) return true
     const { id, required } = record
+    // YAML numbers are already decoded; an unsafe integer may name a different connector.
+    // IDs outside the safe integer range must be supplied as quoted text.
     if (!(typeof id === "string" && id.trim()) &&
-      !(typeof id === "number" && Number.isFinite(id))) return true
+      !(typeof id === "number" && Number.isFinite(id) &&
+        (!Number.isInteger(id) || Number.isSafeInteger(id)))) return true
     // Do not erase malformed requirements or turn YAML values into variable names.
     const env = record.required_env
     if (Object.hasOwn(record, "required_env") && (!Array.isArray(env) ||

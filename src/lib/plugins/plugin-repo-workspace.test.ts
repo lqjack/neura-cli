@@ -313,3 +313,18 @@ test("rejects malformed UTF-8 instead of silently replacing catalog text", () =>
   writeFileSync(file, '\uFEFFconnectors: [{id: "有效", label: "\uFFFD"}]\n')
   expect(loadPluginConnectorCatalog(slug)?.connectors[0]).toMatchObject({ id: "有效", label: "\uFFFD" })
 })
+
+describe("safe numeric connector identity", () => {
+  for (const token of ["9007199254740993", "-9007199254740993", "0x20000000000001"]) {
+    test(`does not publish a rounded connector ID for ${token}`, () => {
+      const slug = writeCatalog(`connectors: [{id: ${token}}]\n`)
+      expect(loadPluginConnectorCatalog(slug)).toBeNull()
+    })
+  }
+
+  test("retains exact large quoted identifiers, legacy decimals and safe integer boundaries", () => {
+    const slug = writeCatalog('connectors: [{id: 9007199254740991}, {id: -9007199254740991}, {id: "9007199254740993"}, {id: 1.25}]\n')
+    expect(loadPluginConnectorCatalog(slug)?.connectors.map(({ id }) => id))
+      .toEqual(["9007199254740991", "-9007199254740991", "9007199254740993", "1.25"])
+  })
+})
