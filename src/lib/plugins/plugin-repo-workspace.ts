@@ -71,11 +71,19 @@ export function loadPluginConnectorCatalog(pluginSlug: string): PluginConnectorC
   const file = path.join(pluginBundleRoot(slug), "assets", "connectors", "connectors.yaml")
   // Read the selected bundle on each call. A previously valid catalog says
   // nothing about the current root, contents, or availability.
-  let raw: string
+  let bytes: Buffer
   try {
-    raw = readFileSync(file, "utf-8")
+    bytes = readFileSync(file)
   } catch (error) {
     if (error instanceof Error && (error as NodeJS.ErrnoException).code === "ENOENT") return null
+    throw error
+  }
+  let raw: string
+  try {
+    // Never give the YAML parser text changed by replacement decoding.
+    raw = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes)
+  } catch (error) {
+    if (error instanceof TypeError) return null
     throw error
   }
   let document: unknown

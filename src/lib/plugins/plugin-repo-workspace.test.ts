@@ -301,3 +301,15 @@ describe("connector catalog alias references", () => {
       .toEqual([["*not-alias", "aliased"]])
   })
 })
+
+test("rejects malformed UTF-8 instead of silently replacing catalog text", () => {
+  const slug = writeCatalog("connectors: [{id: retained}]\n")
+  const file = join(scratch!, slug, "assets", "connectors", "connectors.yaml")
+  const prefix = Buffer.from('connectors: [{id: demo, label: "')
+  const suffix = Buffer.from('"}]\n')
+  writeFileSync(file, Buffer.concat([prefix, Buffer.from([0xff]), suffix]))
+  expect(loadPluginConnectorCatalog(slug)).toBeNull()
+  // An explicit Unicode replacement character is valid input, not a decoding error.
+  writeFileSync(file, '\uFEFFconnectors: [{id: "有效", label: "\uFFFD"}]\n')
+  expect(loadPluginConnectorCatalog(slug)?.connectors[0]).toMatchObject({ id: "有效", label: "\uFFFD" })
+})

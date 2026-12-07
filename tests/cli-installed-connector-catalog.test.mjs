@@ -97,3 +97,18 @@ test('offline installed CLI separates an unresolved alias from a valid alias', o
   f.update('label: &display valid\nconnectors: [{id: sample, label: *display}]\n')
   assert.equal(JSON.parse(f.run(true).stdout).connectors[0].label, 'valid')
 })
+
+test('offline installed CLI rejects malformed UTF-8 then reads valid Unicode', opts, t => {
+  const f = withCatalog(t, Buffer.concat([
+    Buffer.from('connectors: [{id: demo, label: "'),
+    Buffer.from([0xff]),
+    Buffer.from('"}]\n'),
+  ]))
+  const rejected = f.run(true)
+  assert.deepEqual(JSON.parse(rejected.stdout), null)
+  assert(!rejected.stderr.includes('\uFFFD'))
+  f.update('\uFEFFconnectors: [{id: "有效", label: "\uFFFD"}]\n')
+  const accepted = JSON.parse(f.run(true).stdout)
+  assert.equal(accepted.connectors[0].id, '有效')
+  assert.equal(accepted.connectors[0].label, '\uFFFD')
+})
