@@ -92,6 +92,8 @@ def main():
     args = argparse.ArgumentParser(description=__doc__)
     for flag in ("node", "bun", "native", "packaged"):
         args.add_argument("--" + flag, required=True, type=pathlib.Path)
+    args.add_argument("--installed-bin", type=pathlib.Path,
+                      help="execute the POSIX installed npm .bin/neura link instead of invoking Node manually")
     args.add_argument("--n", default=60, type=int)
     args.add_argument("--include-round-samples", action="store_true",
                       help="include each measured round in execution order")
@@ -113,6 +115,35 @@ def main():
             "rust-native": [native, "help"],
         }
         env = {"HOME": home, "USERPROFILE": home, "PATH": os.pathsep.join([str(bun.parent), str(node.parent), os.defpath])}
+
+        launch_mode = "explicit_node_launcher"
+        installed_bin = cfg.installed_bin.absolute() if cfg.installed_bin is not None else None
+
+        def installed_link():
+            wrapped_node = shutil.which("node", path=env["PATH"])
+            if wrapped_node is None or not node.samefile(wrapped_node):
+                args.error("installed launcher PATH does not resolve node to the same file as --node")
+            if not installed_bin.is_symlink():
+                args.error("--installed-bin must be an installed .bin/neura symlink")
+            try:
+                link = os.readlink(installed_bin)
+                target = installed_bin.resolve(strict=True)
+                launcher = (pkg / "bin/neura.js").resolve(strict=True)
+                with launcher.open("rb") as shebang:
+                    uses_node = shebang.readline(256).rstrip(b"\r\n") == b"#!/usr/bin/env node"
+            except (OSError, RuntimeError):
+                args.error("cannot read installed .bin/neura or package launcher")
+            if (installed_bin.name != "neura" or installed_bin.parent.name != ".bin"
+                    or target != launcher or not launcher.is_file() or not os.access(launcher, os.X_OK)):
+                args.error("installed .bin/neura must target this package's executable launcher")
+            if not uses_node:
+                args.error("installed launcher must use the pinned PATH Node shebang")
+            return link
+
+        if installed_bin is not None:
+            link_before = installed_link()
+            launch_mode = "installed_npm_bin"
+            commands["npm-wrapper"] = [installed_bin, "help"]
 
         wrapped_bun = shutil.which("bun", path=env["PATH"])
         if wrapped_bun is None or not bun.samefile(wrapped_bun):
@@ -173,6 +204,8 @@ def main():
                 if index % len(commands) == 0:
                     round_samples.append([])
                 round_samples[-1].append({"arm": name, "elapsed_ms": elapsed})
+        if installed_bin is not None and installed_link() != link_before:
+            args.error("installed .bin/neura changed during sampling")
         after = fingerprint_inputs()
         changed = [name for name in input_paths if measured_inputs.get(name) != after.get(name)]
         if changed:
@@ -184,6 +217,7 @@ def main():
         report = {
             "platform": {"system": platform.system(), "machine": platform.machine()},
             "measured_input_sha256": measured_inputs,
+            "npm_wrapper_launch": launch_mode,
             "measurement_schedule": {"algorithm": SCHEDULE_VERSION, "seed": SCHEDULE_SEED},
             "warmup_schedule": {"algorithm": SCHEDULE_VERSION, "seed": WARMUP_SEED,
                                 "rounds_per_case": WARMUP_ROUNDS},

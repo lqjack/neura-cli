@@ -20,7 +20,7 @@ HELP_SHA256 = "63ac9e24f850994f8a652353384aa147e6ea52b7dda455ffd741bff8e9fc29f0"
 
 @unittest.skipUnless(os.name == "posix", "POSIX executable stand-ins")
 class BenchmarkPreflight(unittest.TestCase):
-    def replay(self, *, empty=False, wrong_bun=False, alias=None, alias_pair=("node", "bun"), variant="a", missing_entry=False, mutate=False, help_module=None, mutate_help_module=False, branding=None, mutate_branding=False, record_order=False, round_samples=False):
+    def replay(self, *, empty=False, wrong_bun=False, alias=None, alias_pair=("node", "bun"), variant="a", missing_entry=False, mutate=False, help_module=None, mutate_help_module=False, branding=None, mutate_branding=False, record_order=False, round_samples=False, installed=None):
         with tempfile.TemporaryDirectory() as root:
             scratch = Path(root)
             packaged = scratch / "pkg"
@@ -73,19 +73,51 @@ class BenchmarkPreflight(unittest.TestCase):
             if branding is not None:
                 brand.parent.mkdir(parents=True)
                 brand.write_text(branding, encoding="utf-8")
+            if installed is not None:
+                installed_bin = scratch / ".bin/neura"
+                installed_bin.parent.mkdir()
+                launcher = packaged / "bin/neura.js"
+                if installed != "wrong_shebang":
+                    launcher.write_text("#!/usr/bin/env node\n// launcher\n", encoding="utf-8")
+                if installed != "non_executable":
+                    launcher.chmod(0o700)
+                if installed == "wrong_path":
+                    installed_bin.symlink_to(scratch / "native")
+                elif installed != "missing":
+                    installed_bin.symlink_to(launcher)
             result = subprocess.run(
                 [sys.executable, str(HERE / "benchmark.py"),
                  "--node", str(scratch / "node"),
                  "--bun", str(scratch / ("other-bun" if wrong_bun else "bun")),
                  "--native", str(scratch / ("native" if alias != "direct" else alias_pair[1])),
                  "--packaged", str(packaged), "--n", "20",
-                 *(["--include-round-samples"] if round_samples else [])],
+                 *(["--include-round-samples"] if round_samples else []),
+                 *(["--installed-bin", str(installed_bin)] if installed is not None else [])],
                 capture_output=True, text=True, timeout=10,
             )
 
             if record_order:
                 return result, order_log.read_text(encoding="utf-8").splitlines()
             return result
+
+    def test_installed_symlink_is_launched_via_env_node(self):
+        result, observed = self.replay(installed="valid", record_order=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["npm_wrapper_launch"], "installed_npm_bin")
+        self.assertEqual(observed.count("wrapper"), 25)
+        legacy = self.replay()
+        self.assertEqual(json.loads(legacy.stdout)["npm_wrapper_launch"], "explicit_node_launcher")
+
+    def test_installed_symlink_cannot_hide_a_broken_or_different_entry(self):
+        for fixture, reason in (("missing", "must be an installed"),
+                                ("wrong_path", "must target this package"),
+                                ("non_executable", "must target this package"),
+                                ("wrong_shebang", "pinned PATH Node shebang")):
+            with self.subTest(fixture=fixture):
+                result = self.replay(installed=fixture)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertEqual(result.stdout, "")
+                self.assertIn(reason, result.stderr)
 
     def test_actual_cli_runs_each_arm_once_per_measured_round(self):
         result, recorded = self.replay(record_order=True)

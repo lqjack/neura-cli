@@ -33,6 +33,15 @@ the clean wrapper PATH must resolve to the same file passed with `--bun`.
 Run `python3 -m unittest -v test_benchmark.py` on POSIX to check these guardrails
 with offline stand-ins (no timing assertions).
 
+For an offline npm install on POSIX, use the installed package directory for
+`--packaged` and add `--installed-bin PREFIX/node_modules/.bin/neura`. This
+runs that symlink directly and checks its target, execution permission and
+PATH-selected Node both before the workload and at readback (the wrapper PATH
+is fixed). The receipt labels it `installed_npm_bin`; without the option it
+labels the historical `explicit_node_launcher` control. A manual Node
+invocation can pass even if the installed entry is missing or not executable.
+This mode does not validate Windows command shims.
+
 The portable report fingerprints the files supplied to the timed commands:
 the Node, Bun and native executables, installed Node launcher and TypeScript
 entry, the split TypeScript help module when present, and the package manifest.
