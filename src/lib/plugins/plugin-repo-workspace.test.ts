@@ -328,3 +328,36 @@ describe("safe numeric connector identity", () => {
       .toEqual(["9007199254740991", "-9007199254740991", "9007199254740993", "1.25"])
   })
 })
+
+describe("exact decimal connector identity", () => {
+  for (const [name, yaml] of [
+    ["large decimal", "connectors: [{id: 9007199254740991.4}]"],
+    ["tiny exponent", "connectors: [{id: 1e-400}]"],
+    ["rounded fraction", "connectors: [{id: 0.10000000000000001}]"],
+    ["explicit float tag", "connectors: [{id: !!float 1.00000000000000001e0}]"],
+    ["scalar/row/sequence aliases", "a: &id 1e-400\nr: &row {id: *id}\nx: &rows [*row]\nconnectors: *rows"],
+    ["YAML 1.1 merge", "%YAML 1.1\n---\nx: &row {id: 0.10000000000000001}\nconnectors: [{<<: *row}]"],
+    ["YAML 1.1 sexagesimal", "%YAML 1.1\n---\nconnectors: [{id: 1:00.00000000000000001}]"],
+  ]) {
+    test(`withholds a rounded connector identity: ${name}`, () => {
+      expect(loadPluginConnectorCatalog(writeCatalog(yaml + "\n"))).toBeNull()
+    })
+  }
+
+  for (const [name, yaml, expected] of [
+    ["quoted repair", 'connectors: [{id: "0.10000000000000001"}]', "0.10000000000000001"],
+    ["equivalent decimal", "connectors: [{id: 1.50}]", "1.5"],
+    ["equivalent exponent", "connectors: [{id: 15e-1}]", "1.5"],
+    ["zero exponent", "connectors: [{id: 0e-400}]", "0"],
+    ["safe hex", "connectors: [{id: 0x2e}]","46"],
+    ["safe YAML 1.1 octal", "%YAML 1.1\n---\nconnectors: [{id: 010}]", "8"],
+    ["safe YAML 1.1 sexagesimal", "%YAML 1.1\n---\nconnectors: [{id: 1:00.5}]", "60.5"],
+    ["rounded metadata is not an ID", "connectors: [{id: 7, label: 0.10000000000000001}]", "7"],
+    ["unrelated marked scalar", "a: 1e-400\nx: &id 1.5\nconnectors: [{id: *id}]", "1.5"],
+    ["merge with valid overriding id", "%YAML 1.1\n---\nx: &row {id: 0.10000000000000001}\nconnectors: [{<<: *row, id: 7}]", "7"],
+  ]) {
+    test(`keeps ${name}`, () => {
+      expect(loadPluginConnectorCatalog(writeCatalog(yaml + "\n"))?.connectors[0].id).toBe(expected)
+    })
+  }
+})

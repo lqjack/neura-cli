@@ -66,6 +66,65 @@ function hasUnresolvedAlias(raw: string): boolean {
   return unresolved
 }
 
+// Preserve decimal identity, not binary floating-point exactness: 1.50 and
+// 15e-1 still name the same connector as 1.5. Do not expand exponent notation.
+function decimalIdentity(source: string): string | undefined {
+  const match = /^([-+]?)([0-9]*)(?:\.([0-9]*))?(?:[eE]([-+]?[0-9]+))?$/.exec(source)
+  if (!match || !(match[2] || match[3])) return undefined
+  const [, sign, whole, fraction = "", exponent = "0"] = match
+  const digits = (whole + fraction).replace(/^0+/, "")
+  if (!digits) return "0"
+  let end = digits.length
+  while (digits[end - 1] === "0") end--
+  const significantExponent = exponent.replace(/^[-+]?0*/, "")
+  // A source string cannot be long enough to cancel a 13-digit exponent.
+  if (significantExponent.length > 12) return "outside-finite-decimal-range"
+  const exp = significantExponent ? Number(`${exponent.startsWith("-") ? "-" : ""}${significantExponent}`) : 0
+  const power = exp - fraction.length + digits.length - end
+  return `${sign === "-" ? "-" : ""}${digits.slice(0, end)}e${power}`
+}
+
+function hasRoundedConnectorId(raw: string, rows: Array<Record<string, unknown>>): boolean {
+  if (!rows.some(row => typeof row.id === "number")) return false
+  const doc = parseDocument(raw, { uniqueKeys: true })
+  const lossy = Symbol("lossy numeric connector identity")
+  let marked = false
+  visit(doc, {
+    Scalar(_key, node) {
+      if (typeof node.value !== "number" || !Number.isFinite(node.value) || !node.source) return
+      // YAML's non-decimal integer forms have already passed the safe integer gate.
+      if (node.format === "OCT" || node.format === "HEX" || node.format === "BIN") return
+      let source = node.source.replace(/_/g, "")
+      if (node.format === "TIME") {
+        // YAML 1.1 sexagesimal notation: convert whole units exactly, leaving
+        // the final decimal fraction attached after the base-60 fold.
+        const negative = source.startsWith("-")
+        const [whole, fraction] = source.replace(/^[-+]/, "").split(".")
+        const units = whole.split(":").reduce((total, part) => total * 60n + BigInt(part), 0n)
+        source = `${negative ? "-" : ""}${units}${fraction === undefined ? "" : `.${fraction}`}`
+      }
+      const canonical = String(node.value)
+      if (source === canonical) return
+      const exact = decimalIdentity(source)
+      if (exact !== undefined && exact !== decimalIdentity(canonical)) {
+        node.value = lossy
+        marked = true
+      }
+    },
+  })
+  if (!marked) return false
+  // Use the parser's own alias and merge conversion again. Only connector IDs
+  // are compared; marked legacy numeric metadata keeps its existing rendering.
+  const shadow = doc.toJS({ mapAsMap: true }) as unknown
+  const projectedRows: unknown = shadow instanceof Map ? shadow.get("connectors") : undefined
+  if (!Array.isArray(projectedRows) || projectedRows.length !== rows.length) return true
+  return rows.some((row, index) => {
+    if (typeof row.id !== "number") return false
+    const projected: unknown = projectedRows[index]
+    return !(projected instanceof Map) || projected.get("id") !== row.id
+  })
+}
+
 export function loadPluginConnectorCatalog(pluginSlug: string): PluginConnectorCatalog | null {
   const slug = pluginSlug.trim()
   const file = path.join(pluginBundleRoot(slug), "assets", "connectors", "connectors.yaml")
@@ -121,6 +180,7 @@ export function loadPluginConnectorCatalog(pluginSlug: string): PluginConnectorC
       !(typeof required === "string" && /^(true|false)$/i.test(required.trim()))
   })) return null
   const rows = entries as Array<Record<string, unknown>>
+  if (hasRoundedConnectorId(raw, rows)) return null
   if (new Set(rows.map(row => String(row.id))).size !== rows.length) return null
   return {
     version: String(parsed.version ?? "1"),

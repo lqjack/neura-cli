@@ -120,3 +120,13 @@ test('offline installed CLI refuses a rounded integer ID and retains its quoted 
   f.update('connectors: [{id: "9007199254740993"}]\n')
   assert.equal(JSON.parse(f.run(true).stdout).connectors[0].id, '9007199254740993')
 })
+
+test('offline installed CLI preserves identity across decimal, exponent and alias repairs', opts, t => {
+  const f = withCatalog(t, 'connectors: [{id: 0.10000000000000001}]\n')
+  assert.equal(f.run(true).stdout, 'null\n')
+  assert.equal(f.run(false).stdout, '')
+  f.update('a: &id 1e-400\nconnectors: [{id: *id}]\n')
+  assert.equal(f.run(true).stdout, 'null\n')
+  f.update('connectors: [{id: "0.10000000000000001"}, {id: 15e-1}]\n')
+  assert.deepEqual(JSON.parse(f.run(true).stdout).connectors.map(({id}) => id), ['0.10000000000000001','1.5'])
+})
