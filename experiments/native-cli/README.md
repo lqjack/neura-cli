@@ -455,7 +455,10 @@ named `musl` and `gnu`, the pinned `src/help.txt` copied as `help.txt`, and
 inside a network-disabled namespace; use empty `/tmp/home` and `/tmp/work`.
 Pin the runner and all descendants to CPU 0 or 1 (or adapt the CPU IDs if those
 aren't available), then run `/tmp/runtime/node /tmp/bench/benchmark-bookworm.cjs
-SEED CPU --include-input-receipt` once per row. Use a decimal seed between 0 and 4294967295 and a single logical CPU ID (not a range or list). With the receipt flag, the
+SEED CPU --include-input-receipt` once per row. Use a decimal seed between 0 and 4294967295 and a single logical CPU ID (not a range or list). Both report modes verify
+the installed npm link, executable launcher, Node shebang and child PATH Node
+before and after timing. Run in the pinned read-only stage; those observations
+do not exclude a transient swap on writable inputs. With the receipt flag, the
 harness checks the installed launcher and Node resolve to the intended files
 and reports SHA-256 of the harness, runtimes, binaries, selected help-path
 files, and reference bytes after verifying the same digests before and after
