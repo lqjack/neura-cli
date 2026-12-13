@@ -9,7 +9,12 @@ import { fileURLToPath } from 'node:url';
 
 const verifier = fileURLToPath(new URL('../scripts/verify-installed-cli-identity.mjs', import.meta.url));
 
-for (const fault of [null, 'installed version', 'launcher', 'missing launcher', 'dangling launcher', 'archive', 'launcher mode', 'launcher header', 'installed root', 'manifest byte drift', 'bin/neura.js', 'src/cli.ts', 'src/load-env.ts', 'src/lib/neura-cli/load-cli-env.ts', 'tsconfig.json']) {
+const extraRuntime = ['bin/dispatch-helper.js', 'src/lib/neura-cli/dispatcher-fixture.ts'];
+const unchangedRuntime = ['docs/guide.md'];
+const manifestFaults = ['missing pack inventory', 'incomplete pack inventory', 'mismatched pack inventory', 'duplicate pack inventory',
+                        'same-size stale runtime inventory'];
+
+for (const fault of [null, 'installed version', 'launcher', 'missing launcher', 'dangling launcher', 'archive', 'launcher mode', 'launcher header', 'installed root', 'manifest byte drift', 'bin/neura.js', 'src/cli.ts', 'src/load-env.ts', 'src/lib/neura-cli/load-cli-env.ts', 'tsconfig.json', ...extraRuntime, 'missing runtime file', ...unchangedRuntime, ...manifestFaults]) {
   test(`bind the offline smoke identity: ${fault ?? 'matched'}`, {skip: process.platform === 'win32'}, () => {
     const scratch = mkdtempSync(join(tmpdir(), 'neura-installed-identity-'));
     try {
@@ -23,6 +28,7 @@ for (const fault of [null, 'installed version', 'launcher', 'missing launcher', 
       mkdirSync(join(pkg, 'bin'), { recursive: true });
       mkdirSync(join(pkg, 'src', 'lib', 'neura-cli'), { recursive: true });
       mkdirSync(prefix);
+      mkdirSync(join(pkg, 'docs'));
       writeFileSync(join(pkg, 'package.json'), JSON.stringify(manifest));
       const header = fault === 'launcher header' ? '' : '#!/usr/bin/env node\n';
       writeFileSync(join(pkg, 'bin', 'neura.js'),
@@ -35,6 +41,9 @@ for (const fault of [null, 'installed version', 'launcher', 'missing launcher', 
       writeFileSync(join(pkg, 'tsconfig.json'), JSON.stringify({
         compilerOptions: { baseUrl: '.', paths: { '@/*': ['./src/*'] } },
       }));
+      for (const path of [...extraRuntime, ...unchangedRuntime]) {
+        writeFileSync(join(pkg, path), '// packed local fixture bytes\n');
+      }
       const env = { PATH: process.env.PATH, HOME: scratch, npm_config_cache: join(scratch, 'npm-cache') };
       const npm = (args, cwd) => {
         const run = spawnSync('npm', args, { cwd, env, encoding: 'utf8', timeout: 5000 });
@@ -42,9 +51,10 @@ for (const fault of [null, 'installed version', 'launcher', 'missing launcher', 
         assert.equal(run.status, 0, run.stderr);
         return run.stdout;
       };
-      const [{ filename }] = JSON.parse(npm(['pack', '--offline', '--ignore-scripts', '--json',
-                                             '--pack-destination', scratch], pkg));
-      const archive = join(scratch, filename);
+      const pack = JSON.parse(npm(['pack', '--offline', '--ignore-scripts', '--json',
+                                  '--pack-destination', scratch], pkg));
+      const archive = join(scratch, pack[0].filename);
+      const packedFileCount = pack[0].files.length;
       const digest = createHash('sha256').update(readFileSync(archive)).digest('hex');
       npm(['--prefix', prefix, 'install', '--offline', '--ignore-scripts', '--no-audit',
            '--no-fund', '--no-package-lock', archive], scratch);
@@ -88,15 +98,28 @@ for (const fault of [null, 'installed version', 'launcher', 'missing launcher', 
         writeFileSync(join(installed, fault), '{}\n');
       } else if (fault === 'archive') {
         writeFileSync(archive, 'changed');
-      } else if (fault) {
+      } else if (fault === 'missing runtime file') {
+        rmSync(join(installed, extraRuntime[1]));
+      } else if (fault && !manifestFaults.includes(fault)) {
         writeFileSync(join(installed, fault), '// stale local fixture bytes\n');
       }
 
+      if (fault === 'incomplete pack inventory') pack[0].files.pop();
+      if (fault === 'mismatched pack inventory') pack[0].integrity = 'sha512-test-mismatch';
+      if (fault === 'duplicate pack inventory') pack[0].files[1] = pack[0].files[0];
+      if (fault === 'same-size stale runtime inventory') {
+        const runtime = pack[0].files.find(file => file.path === extraRuntime[0]);
+        assert.ok(runtime);
+        runtime.path = 'docs/stale-index-entry.md';
+      }
+      const inventory = join(scratch, 'result.json');
+      if (fault !== 'missing pack inventory') writeFileSync(inventory, JSON.stringify(pack));
       const identity = { name, version, digest };
-      const run = spawnSync(process.execPath, [verifier, prefix, archive, JSON.stringify(identity)],
+      const receipt = { ...identity, files: packedFileCount };
+      const run = spawnSync(process.execPath, [verifier, prefix, archive, JSON.stringify(receipt), inventory],
                             { encoding: 'utf8', timeout: 5000 });
       assert.ifError(run.error);
-      if (!fault) {
+      if (!fault || unchangedRuntime.includes(fault)) {
         assert.equal(run.status, 0, run.stderr);
         assert.deepEqual(JSON.parse(run.stdout), identity);
         // The real npm-installed link launches only after verification. The fixture does not need Bun.
@@ -116,7 +139,15 @@ for (const fault of [null, 'installed version', 'launcher', 'missing launcher', 
                          'src/cli.ts': 'installed CLI entry differs from the staged archive: src/cli.ts',
                          'src/load-env.ts': 'installed CLI entry differs from the staged archive: src/load-env.ts',
                          'src/lib/neura-cli/load-cli-env.ts': 'installed CLI entry differs from the staged archive: src/lib/neura-cli/load-cli-env.ts',
-                         'tsconfig.json': 'installed CLI entry differs from the staged archive: tsconfig.json' };
+                         'tsconfig.json': 'installed CLI entry differs from the staged archive: tsconfig.json',
+                         'bin/dispatch-helper.js': 'installed CLI entry differs from the staged archive: bin/dispatch-helper.js',
+                         'src/lib/neura-cli/dispatcher-fixture.ts': 'installed CLI entry differs from the staged archive: src/lib/neura-cli/dispatcher-fixture.ts',
+                         'missing runtime file': 'installed CLI entry differs from the staged archive: src/lib/neura-cli/dispatcher-fixture.ts',
+                         'missing pack inventory': 'npm pack inventory is unavailable',
+                         'incomplete pack inventory': 'npm pack inventory does not match the staged archive',
+                         'mismatched pack inventory': 'npm pack inventory does not match the staged archive',
+                         'duplicate pack inventory': 'npm pack inventory contains an invalid or repeated file',
+                         'same-size stale runtime inventory': 'npm pack inventory does not cover the archived CLI runtime files' };
         assert.notEqual(run.status, 0);
         assert.equal(run.stdout, '');
         assert.ok(run.stderr.includes(reason[fault]), run.stderr);

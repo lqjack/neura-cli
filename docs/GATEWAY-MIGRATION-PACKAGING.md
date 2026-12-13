@@ -44,16 +44,19 @@ must match the fixture's exact JSON shape, so the smoke also proves the full
 dispatcher runs even if help uses a lightweight entry. Both commands run from
 an unrelated directory with an isolated home and no inherited credentials or
 gateway variables. Before launch, the POSIX smoke verifies the installed
-package manifest, npm symlink target and staged archive SHA-256. It matches the
-installed bytes of `package.json`, `bin/neura.js`, `tsconfig.json`,
-`src/cli.ts` and its two environment bootstrap files against their exact archive
-members (using `tar` with gzip and stdout support). The packaged TypeScript
-configuration binds the `@/*` alias used by the Bun dispatcher. The resolved
-POSIX launcher must also be executable by the smoke process and start with the
-package's exact `#!/usr/bin/env node` line with an LF terminator. A direct Node
-invocation is not a substitute for launching npm's installed bin. This is not a
-whole-install comparison. Require an
-exit status of zero and an `installedCliSmoke: "passed"` receipt whose
+package manifest, npm symlink target and staged archive SHA-256. It also
+binds npm's pack inventory to the same archive using its SHA-512 integrity
+and size and checks runtime membership against the tar index. Installed
+`package.json`, `tsconfig.json`, and every archived regular
+runtime file under `bin/` and `src/` must match the corresponding tar member
+byte for byte (using `tar` with gzip and stdout support). The packaged
+TypeScript configuration binds the `@/*` alias used by the Bun dispatcher.
+The resolved POSIX launcher must also be executable by the smoke process and
+start with the package's exact `#!/usr/bin/env node` line with an LF terminator.
+A direct Node invocation is not a substitute for launching npm's installed bin.
+This is not a whole-install comparison: docs, demos and dependency trees are
+outside this receipt, and actual help and catalog execution remain required.
+Require an exit status of zero and an `installedCliSmoke: "passed"` receipt whose
 `name`, `version` and `digest` match the earlier pack receipt. Pack-only
 mode does not provide that receipt. Run
 `node --test tests/packaging-installed-identity.test.mjs` for synthetic
