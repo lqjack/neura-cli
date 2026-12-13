@@ -103,11 +103,14 @@ def main():
     with tempfile.TemporaryDirectory() as home:
         node, bun, native, pkg = (getattr(cfg, field).resolve() for field in ("node", "bun", "native", "packaged"))
         light = pathlib.Path(home) / "help-control.ts"
-        snapshot = pathlib.Path(__file__).resolve().parent / "src/help.txt"
+        harness = pathlib.Path(__file__).resolve()
+        snapshot = harness.parent / "src/help.txt"
         reference = snapshot.read_bytes()
         if not reference:
             args.error("pinned help snapshot is empty")
-        light.write_text("process.stdout.write(" + json.dumps(reference.decode("utf-8")) + ");\n", encoding="utf-8")
+        control = ("process.stdout.write(" + json.dumps(reference.decode("utf-8")) + ");\n").encode("utf-8")
+        light.write_bytes(control)
+        reference_sha256 = hashlib.sha256(reference).hexdigest()
         commands = {
             "npm-wrapper": [node, pkg / "bin/neura.js", "help"],
             "bun-direct": [bun, pkg / "src/cli.ts", "help"],
@@ -157,6 +160,9 @@ def main():
                 args.error(f"--{left} and --{right} must name different executables")
 
         input_paths = {
+            "benchmark_harness": harness,
+            "help_snapshot": snapshot,
+            "bun_control_script": light,
             "node_executable": node,
             "bun_executable": bun,
             "native_executable": native,
@@ -182,6 +188,15 @@ def main():
             return result
 
         measured_inputs = fingerprint_inputs()
+        # Bind the reference and generated command to the exact bytes read
+        # and written above, not just any file present at initial hashing.
+        expected_input_sha256 = {
+            "help_snapshot": reference_sha256,
+            "bun_control_script": hashlib.sha256(control).hexdigest(),
+        }
+        for name, expected in expected_input_sha256.items():
+            if measured_inputs[name] != expected:
+                args.error(f"benchmark input changed before warm-up: {name}")
 
         def run(name):
             start = time.perf_counter()
@@ -222,7 +237,7 @@ def main():
             "warmup_schedule": {"algorithm": SCHEDULE_VERSION, "seed": WARMUP_SEED,
                                 "rounds_per_case": WARMUP_ROUNDS},
             "runs_per_case": cfg.n, "help_bytes": len(reference),
-            "help_sha256": hashlib.sha256(reference).hexdigest(),
+            "help_sha256": reference_sha256,
             "native_binary_bytes": native.stat().st_size,
             "paired_against_rust_native": paired,
             "single_run_short_command_p95_vs_rust": {

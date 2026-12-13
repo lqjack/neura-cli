@@ -20,16 +20,25 @@ HELP_SHA256 = "63ac9e24f850994f8a652353384aa147e6ea52b7dda455ffd741bff8e9fc29f0"
 
 @unittest.skipUnless(os.name == "posix", "POSIX executable stand-ins")
 class BenchmarkPreflight(unittest.TestCase):
-    def replay(self, *, empty=False, wrong_bun=False, alias=None, alias_pair=("node", "bun"), variant="a", missing_entry=False, mutate=False, help_module=None, mutate_help_module=False, branding=None, mutate_branding=False, record_order=False, round_samples=False, installed=None):
+    def replay(self, *, empty=False, wrong_bun=False, alias=None, alias_pair=("node", "bun"), variant="a", missing_entry=False, mutate=False, help_module=None, mutate_help_module=False, branding=None, mutate_branding=False, record_order=False, round_samples=False, installed=None, change_receipt_input=None):
         with tempfile.TemporaryDirectory() as root:
             scratch = Path(root)
             packaged = scratch / "pkg"
             helper = packaged / "src" / "cli-help.ts"
             brand = packaged / "src/lib/neura/branding.ts"
             order_log = scratch / "order.log"
-            stdout = (
-                ":\n" if empty else f"cat {shlex.quote(str(HERE / 'src/help.txt'))}\n"
-            )
+            runner = HERE / "benchmark.py"
+            reference = scratch / "expected-help.txt"
+            reference.write_bytes((HERE / "src/help.txt").read_bytes())
+            if change_receipt_input in {"benchmark_harness", "help_snapshot"}:
+                # Change only isolated fixture inputs. The four arms still
+                # produce the original bytes from an independent reference.
+                isolated = scratch / "isolated-harness"
+                (isolated / "src").mkdir(parents=True)
+                runner = isolated / "benchmark.py"
+                runner.write_bytes((HERE / "benchmark.py").read_bytes())
+                (isolated / "src/help.txt").write_bytes(reference.read_bytes())
+            stdout = ":\n" if empty else f"cat {shlex.quote(str(reference))}\n"
             for name in ("node", "bun", "native", "other-bun"):
                 executable = scratch / name
                 body = "#!/bin/sh\n" + stdout + (f"# native {variant}\n" if name == "native" else "")
@@ -42,6 +51,11 @@ class BenchmarkPreflight(unittest.TestCase):
                     body += f'{{ {record}; }} >> {shlex.quote(str(order_log))}\n'
                 if name == "native" and mutate:
                     body += 'printf "# changed\\n" >> "$0"\n'
+                if name == "native" and change_receipt_input in {"benchmark_harness", "help_snapshot"}:
+                    target = runner if change_receipt_input == "benchmark_harness" else runner.parent / "src/help.txt"
+                    body += f'printf "# changed\\n" >> {shlex.quote(str(target))}\n'
+                if name == "bun" and change_receipt_input == "bun_control_script":
+                    body += 'case "$1" in *help-control.ts) printf "// changed\\n" >> "$1";; esac\n'
                 if name == "native" and mutate_help_module:
                     body += f'printf "# changed\\n" >> {shlex.quote(str(helper))}\n'
                 if name == "native" and mutate_branding:
@@ -86,7 +100,7 @@ class BenchmarkPreflight(unittest.TestCase):
                 elif installed != "missing":
                     installed_bin.symlink_to(launcher)
             result = subprocess.run(
-                [sys.executable, str(HERE / "benchmark.py"),
+                [sys.executable, str(runner),
                  "--node", str(scratch / "node"),
                  "--bun", str(scratch / ("other-bun" if wrong_bun else "bun")),
                  "--native", str(scratch / ("native" if alias != "direct" else alias_pair[1])),
@@ -235,7 +249,8 @@ class BenchmarkPreflight(unittest.TestCase):
             self.assertEqual(report["help_sha256"], HELP_SHA256)
             inputs = report["measured_input_sha256"]
             self.assertEqual(set(inputs), {"node_executable", "bun_executable", "native_executable",
-                                           "npm_launcher", "typescript_entry", "package_manifest"})
+                                           "npm_launcher", "typescript_entry", "package_manifest",
+                                           "benchmark_harness", "help_snapshot", "bun_control_script"})
             self.assertEqual(inputs["package_manifest"],
                              hashlib.sha256(b'{"version": "0.1.2"}\n').hexdigest())
             self.assertEqual(inputs["npm_launcher"],
@@ -244,6 +259,31 @@ class BenchmarkPreflight(unittest.TestCase):
                              hashlib.sha256(f"// dispatch {variant}\n".encode()).hexdigest())
         self.assertNotEqual(reports["a"]["measured_input_sha256"]["native_executable"],
                             reports["b"]["measured_input_sha256"]["native_executable"])
+
+    def test_report_binds_the_harness_reference_and_executed_control(self):
+        result = self.replay(round_samples=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        inputs = json.loads(result.stdout)["measured_input_sha256"]
+        raw = (HERE / "src/help.txt").read_bytes()
+        generated = ("process.stdout.write(" + json.dumps(raw.decode("utf-8")) + ");\n").encode("utf-8")
+        self.assertEqual(inputs.get("benchmark_harness"), hashlib.sha256((HERE / "benchmark.py").read_bytes()).hexdigest())
+        self.assertEqual(inputs.get("help_snapshot"), hashlib.sha256(raw).hexdigest())
+        self.assertEqual(inputs.get("bun_control_script"), hashlib.sha256(generated).hexdigest())
+
+    def test_harness_change_suppresses_receipt_even_with_equal_help(self):
+        self.assert_unreported_input_change("benchmark_harness")
+
+    def test_snapshot_change_suppresses_receipt_even_with_equal_help(self):
+        self.assert_unreported_input_change("help_snapshot")
+
+    def test_generated_control_change_suppresses_receipt_even_with_equal_help(self):
+        self.assert_unreported_input_change("bun_control_script")
+
+    def assert_unreported_input_change(self, key):
+        result = self.replay(round_samples=True, change_receipt_input=key)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("benchmark inputs changed: " + key, result.stderr)
 
     def test_split_help_module_is_fingerprinted_only_when_present(self):
         for source in ("// split help build a\n", "// split help build b\n"):
