@@ -130,3 +130,19 @@ test('offline installed CLI preserves identity across decimal, exponent and alia
   f.update('connectors: [{id: "0.10000000000000001"}, {id: 15e-1}]\n')
   assert.deepEqual(JSON.parse(f.run(true).stdout).connectors.map(({id}) => id), ['0.10000000000000001','1.5'])
 })
+
+test('offline installed CLI refuses invisible-only IDs, then reads unchanged visible repairs', opts, t => {
+  const f = withCatalog(t, 'connectors: [{id: readable}]\n')
+  for (const id of ['\u200b\u2060', '\ufe0f', '\u0301', '\u2800', '\u115f\u3164']) {
+    f.update('connectors:\n  - id: readable\n  - id: ' + JSON.stringify(id) + '\n')
+    const json = f.run(true)
+    assert.equal(json.stdout, 'null\n')
+    assert.equal(json.stderr, '')
+    const text = f.run(false)
+    assert.equal(text.stdout, '')
+    assert(text.stderr.includes('(no assets/connectors/connectors.yaml for ' + f.slug + ')'))
+  }
+  const ids = ['连接器', 'a\u0301', '🧑\u200d🔬', '\u2800⠁', '007']
+  f.update('connectors:\n' + ids.map(id => '  - id: ' + JSON.stringify(id)).join('\n') + '\n')
+  assert.deepEqual(JSON.parse(f.run(true).stdout).connectors.map(row => row.id), ids)
+})

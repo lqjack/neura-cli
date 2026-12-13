@@ -168,7 +168,10 @@ export function loadPluginConnectorCatalog(pluginSlug: string): PluginConnectorC
     const { id, required } = record
     // YAML numbers are already decoded; an unsafe integer may name a different connector.
     // IDs outside the safe integer range must be supplied as quoted text.
-    if (!(typeof id === "string" && id.trim()) &&
+    // Require a visible anchor without normalizing the caller's opaque ID.
+    const hasReadableId = typeof id === "string" &&
+      /(?!(?:\p{Default_Ignorable_Code_Point}|\u2800))[\p{L}\p{N}\p{P}\p{S}]/u.test(id)
+    if (!hasReadableId &&
       !(typeof id === "number" && Number.isFinite(id) &&
         (!Number.isInteger(id) || Number.isSafeInteger(id)))) return true
     // Do not erase malformed requirements or turn YAML values into variable names.

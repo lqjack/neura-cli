@@ -361,3 +361,25 @@ describe("exact decimal connector identity", () => {
     })
   }
 })
+
+describe("connector IDs require a visible character without normalization", () => {
+  for (const [name, value] of [
+    ["zero-width format", "\u200b\u2060"],
+    ["variation selectors alone", "\ufe0f"],
+    ["combining marks alone", "\u0301\u20dd"],
+    ["blank Braille", "\u2800"],
+    ["Hangul fillers", "\u115f\u3164"],
+    ["control character", "\u0000"],
+  ]) {
+    test(`rejects ${name} as a whole connector ID instead of reporting an unfindable row`, () => {
+      const slug = writeCatalog("connectors:\n  - id: readable\n  - id: " + JSON.stringify(value) + "\n")
+      expect(loadPluginConnectorCatalog(slug)).toBeNull()
+    })
+  }
+
+  test("round-trips visible multilingual, combining, emoji, Braille and quoted IDs", () => {
+    const ids = ["连接器", "a\u0301", "🧑\u200d🔬", "\u2800⠁", "007", "A\u200b", "Ａ"]
+    const slug = writeCatalog("connectors:\n" + ids.map(id => "  - id: " + JSON.stringify(id)).join("\n") + "\n")
+    expect(loadPluginConnectorCatalog(slug)?.connectors.map(c => c.id)).toEqual(ids)
+  })
+})
