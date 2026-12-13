@@ -2,7 +2,7 @@
 // Verify the disposable offline installation before launching the bin.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { accessSync, constants, lstatSync, readFileSync, realpathSync } from 'node:fs';
+import { accessSync, constants, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 
 const [prefix, archive, rawPackReceipt, inventoryPath] = process.argv.slice(2);
@@ -92,6 +92,21 @@ for (const entry of runtimeEntries) {
   }
   throw Error('installed CLI entry differs from the staged archive: ' + entry);
 }
+// The packed files matching is not enough if an older installation also
+// left a runtime file under bin/ or src/. Walk those two directories only;
+// docs, empty directories, and dependency packages remain out of scope.
+const pendingDirectories = ['bin', 'src'];
+while (pendingDirectories.length) {
+  const directory = pendingDirectories.pop();
+  for (const child of readdirSync(join(installedRoot, directory), { withFileTypes: true })) {
+    const entry = directory + '/' + child.name;
+    if (child.isDirectory()) pendingDirectories.push(entry);
+    else if (!entries.has(entry)) {
+      throw Error('installed CLI has an extra runtime entry not in the staged archive: ' + entry);
+    }
+  }
+}
+
 try {
   accessSync(launcher, constants.X_OK);
 } catch (error) {

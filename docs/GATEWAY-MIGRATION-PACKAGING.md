@@ -49,8 +49,11 @@ binds npm's pack inventory to the same archive using its SHA-512 integrity
 and size and checks runtime membership against the tar index. Installed
 `package.json`, `tsconfig.json`, and every archived regular
 runtime file under `bin/` and `src/` must match the corresponding tar member
-byte for byte (using `tar` with gzip and stdout support). The packaged
-TypeScript configuration binds the `@/*` alias used by the Bun dispatcher.
+byte for byte (using `tar` with gzip and stdout support). An extra installed
+entry under `bin/` or `src/` also rejects the receipt; matching every packed
+file is not sufficient if an older runtime file was left behind. Empty
+directories are not considered runtime entries. The packaged TypeScript
+configuration binds the `@/*` alias used by the Bun dispatcher.
 The resolved POSIX launcher must also be executable by the smoke process and
 start with the package's exact `#!/usr/bin/env node` line with an LF terminator.
 A direct Node invocation is not a substitute for launching npm's installed bin.
