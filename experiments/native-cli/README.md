@@ -2,7 +2,7 @@
 
 Decision: **measure a native slice before rewriting NeuraCLI**. This optional,
 dependency-free Rust crate has a separate name, `neura-native-experiment`.
-Only the exact command `help` is implemented. Other arguments return exit 2
+The default build implements only the exact command `help`. Other arguments return exit 2
 and point the reader to the existing CLI; there is no automatic fallback or
 dispatch. The public npm entry, workflows, auth, config, routing and publishing
 are unchanged. The help bytes are the existing CLI snapshot, including
@@ -630,3 +630,48 @@ floors matter. It remains help-only and does not replace the npm entry.
 The uncompressed binary is not a measured install footprint. macOS/Windows,
 release packaging, commands beyond positional help and real workflow yield
 remain open.
+
+## Linux exact `--version` follow-up
+
+This is a comparison of two fresh-process paths for **exactly** `--version`:
+the real offline-installed npm launcher and the opt-in Rust experiment. It is
+not a comparison of full CLI behavior or proof of the 100× target.
+
+Recorded inputs: Draft `507d02363fc67a4f4b872abd93045580e99d3cce`;
+GitHub test merge `3583ce17bc0b02f4f588ab166ab30146154e39d8` over main
+`7618258e760d37744e1a388d14144045aa4a3aee`. The matching locally packed
+`@neuradesk/cli@0.1.2` archive contained 78 files and had SHA-256
+`cafcc3de52e6b4733642c3f265063a03e3121ea5af1323c9388e2a54c741ef55`.
+Scoped to Linux x86_64, Node 24.24.0, Bun 1.3.5, Rust 1.85.1, warm caches.
+
+To reproduce, work from the exact test-merge tree (or record a new tree
+separately). Use the repository packaging verifier and lock-verified local
+dependency archives; offline-install into a disposable prefix with scripts
+disabled and verify the installed identity. Run the parity wrapper described
+above before collecting timings. For a separately retained opt-in binary,
+build from the same source with Cargo `--offline --locked --release`, taking
+`NEURA_NATIVE_PACKAGE_VERSION_LINE` from the root manifest version plus one LF
+as the wrapper does. Point the comparison at the actual npm-installed bin
+and that rebuilt binary; do not time Cargo builds or positional help.
+
+The predeclared sampling plan ran three 60-pair blocks, four excluded warmups
+per arm per block, and shuffled 30 of each within-pair order with seeds 622,
+623 and 624. Each timed sample ran a fresh process from the same disposable
+HOME/CWD, required stdout to equal the exact package version plus LF, stderr
+to be empty and exit code to be zero. Wall-clock timing included subprocess
+launch, exit and output collection. Verify the executable, package manifest,
+archive and measurement inputs before and after sampling; reject the result
+on parity failure or input drift. Report median and nearest-rank P95, with no
+outlier deletion.
+
+| Sample | Installed median / P95 (ms) | Rust median / P95 (ms) |
+| --- | ---: | ---: |
+| Block 622 | 86.514 / 161.649 | 1.749 / 5.852 |
+| Block 623 | 126.171 / 220.897 | 2.226 / 7.013 |
+| Block 624 | 95.436 / 142.349 | 1.716 / 4.119 |
+| Pooled, 180 samples per arm | 101.035 / 199.840 | 1.857 / 5.899 |
+
+The pooled ratios were about 54× at the median and 34× at P95, below 100×.
+Block variability is visible above. These results do not estimate end-to-end
+CLI performance, resource savings, macOS or Windows behavior, or production
+behavior. No package was published.
