@@ -11,6 +11,8 @@ const verifier = fileURLToPath(new URL('../scripts/verify-installed-cli-identity
 
 const extraRuntime = ['bin/dispatch-helper.js', 'src/lib/neura-cli/dispatcher-fixture.ts'];
 const unchangedRuntime = ['docs/guide.md'];
+const utf8Runtime = 'src/lib/neura-cli/协作 标记.ts';
+const utf8Cases = ['matching UTF-8 runtime file', 'stale UTF-8 runtime file'];
 const leftoverRuntime = ['bin/retired-fixture.js', 'src/retired-fixture.ts', 'src/previous-version/nested/leftover.txt'];
 const extraDocumentation = 'docs/extra-local-note.md';
 const manifestFaults = ['missing pack inventory', 'incomplete pack inventory', 'mismatched pack inventory', 'duplicate pack inventory',
@@ -32,8 +34,9 @@ function npm(args, cwd, env) {
   return run.stdout;
 }
 
-function packageFixture(headerless) {
-  const cached = archiveFixtures.get(headerless);
+function packageFixture(headerless, withUtf8) {
+  const key = JSON.stringify([headerless, withUtf8]);
+  const cached = archiveFixtures.get(key);
   if (cached) return cached;
   const scratch = mkdtempSync(join(tmpdir(), 'neura-packed-identity-fixture-'));
   try {
@@ -54,12 +57,13 @@ function packageFixture(headerless) {
     for (const path of [...extraRuntime, ...unchangedRuntime]) {
       writeFileSync(join(pkg, path), '// packed local fixture bytes\n');
     }
+    if (withUtf8) writeFileSync(join(pkg, utf8Runtime), 'export const fixture = true;\n');
     const pack = JSON.parse(npm(['pack', '--offline', '--ignore-scripts', '--json',
                                  '--pack-destination', scratch], pkg, isolatedEnv(scratch)));
     const archive = join(scratch, pack[0].filename);
     const digest = createHash('sha256').update(readFileSync(archive)).digest('hex');
     const fixture = { scratch, pkg, pack, archive, digest };
-    archiveFixtures.set(headerless, fixture);
+    archiveFixtures.set(key, fixture);
     return fixture;
   } catch (error) {
     rmSync(scratch, { recursive: true, force: true });
@@ -73,14 +77,17 @@ after(() => {
   }
 });
 
-for (const fault of [null, 'installed version', 'launcher', 'missing launcher', 'dangling launcher', 'archive', 'launcher mode', 'launcher header', 'installed root', 'manifest byte drift', 'bin/neura.js', 'src/cli.ts', 'src/load-env.ts', 'src/lib/neura-cli/load-cli-env.ts', 'tsconfig.json', ...extraRuntime, 'missing runtime file', ...leftoverRuntime, extraDocumentation, ...unchangedRuntime, ...manifestFaults]) {
-  test(`bind the offline smoke identity: ${fault ?? 'matched'}`, {skip: process.platform === 'win32'}, () => {
+for (const fault of [null, 'installed version', 'launcher', 'missing launcher', 'dangling launcher', 'archive', 'launcher mode', 'launcher header', 'installed root', 'manifest byte drift', 'bin/neura.js', 'src/cli.ts', 'src/load-env.ts', 'src/lib/neura-cli/load-cli-env.ts', 'tsconfig.json', ...extraRuntime, 'missing runtime file', ...leftoverRuntime, extraDocumentation, ...unchangedRuntime, ...manifestFaults, ...utf8Cases]) {
+  const withUtf8 = utf8Cases.includes(fault);
+  test(`bind the offline smoke identity: ${fault ?? 'matched'}`, {
+    skip: process.platform === 'win32' || (withUtf8 && process.platform !== 'linux'),
+  }, () => {
     const scratch = mkdtempSync(join(tmpdir(), 'neura-installed-identity-'));
     try {
       const prefix = join(scratch, 'install');
       const installed = join(prefix, 'node_modules', '@neuradesk', 'cli');
       const bin = join(prefix, 'node_modules', '.bin', 'neura');
-      const seed = packageFixture(fault === 'launcher header');
+      const seed = packageFixture(fault === 'launcher header', withUtf8);
       const pack = structuredClone(seed.pack);
       const archive = join(scratch, pack[0].filename);
       // Every case installs via npm in a fresh prefix. Only immutable pack
@@ -141,7 +148,9 @@ for (const fault of [null, 'installed version', 'launcher', 'missing launcher', 
         const remaining = join(installed, fault);
         mkdirSync(dirname(remaining), { recursive: true });
         writeFileSync(remaining, 'leftover test file\n');
-      } else if (fault && !manifestFaults.includes(fault)) {
+      } else if (fault === 'stale UTF-8 runtime file') {
+        writeFileSync(join(installed, utf8Runtime), '// stale local fixture bytes\n');
+      } else if (fault && !manifestFaults.includes(fault) && !withUtf8) {
         writeFileSync(join(installed, fault), '// stale local fixture bytes\n');
       }
 
@@ -158,9 +167,10 @@ for (const fault of [null, 'installed version', 'launcher', 'missing launcher', 
       const identity = { name, version, digest };
       const receipt = { ...identity, files: packedFileCount };
       const run = spawnSync(process.execPath, [verifier, prefix, archive, JSON.stringify(receipt), inventory],
-                            { encoding: 'utf8', timeout: 5000 });
+                            { encoding: 'utf8', timeout: 5000,
+                              env: withUtf8 ? { ...env, LC_ALL: 'C' } : process.env });
       assert.ifError(run.error);
-      if (!fault || unchangedRuntime.includes(fault) || fault === extraDocumentation) {
+      if (!fault || unchangedRuntime.includes(fault) || fault === extraDocumentation || fault === 'matching UTF-8 runtime file') {
         assert.equal(run.status, 0, run.stderr);
         assert.deepEqual(JSON.parse(run.stdout), identity);
         // The real npm-installed link launches only after verification. The fixture does not need Bun.
@@ -191,7 +201,8 @@ for (const fault of [null, 'installed version', 'launcher', 'missing launcher', 
                          'incomplete pack inventory': 'npm pack inventory does not match the staged archive',
                          'mismatched pack inventory': 'npm pack inventory does not match the staged archive',
                          'duplicate pack inventory': 'npm pack inventory contains an invalid or repeated file',
-                         'same-size stale runtime inventory': 'npm pack inventory does not cover the archived CLI runtime files' };
+                         'same-size stale runtime inventory': 'npm pack inventory does not cover the archived CLI runtime files',
+                         'stale UTF-8 runtime file': 'installed CLI entry differs from the staged archive: ' + utf8Runtime };
         assert.notEqual(run.status, 0);
         assert.equal(run.stdout, '');
         assert.ok(run.stderr.includes(reason[fault]), run.stderr);

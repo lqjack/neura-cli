@@ -69,7 +69,10 @@ for (const entry of required) {
 // comparing bytes, so a counted but omitted runtime member cannot be missed.
 const isRuntime = path => path === 'package.json' || path === 'tsconfig.json' || /^(bin|src)\//.test(path);
 const runtimeEntries = [...entries].filter(isRuntime);
-const archivedRuntime = execFileSync('tar', ['-tf', archive], { encoding: 'utf8' })
+// For Linux packaging, read filenames in UTF-8 even under an ASCII caller
+// locale. Keep tar's normal escaping for control characters.
+const listingEnv = process.platform === 'linux' ? { ...process.env, LC_ALL: 'C.UTF-8' } : process.env;
+const archivedRuntime = execFileSync('tar', ['-tf', archive], { encoding: 'utf8', env: listingEnv })
   .split('\n')
   .filter(member => member.startsWith('package/') && !member.endsWith('/'))
   .map(member => member.slice('package/'.length))
