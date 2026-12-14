@@ -31,7 +31,7 @@ test('installed connector list keeps empty and populated local catalog output di
     for (const dir of [cwd, home, bin]) fs.mkdirSync(dir);
     fs.symlinkSync(fs.realpathSync(process.execPath), path.join(bin, 'node'));
     fs.symlinkSync(fs.realpathSync(bun), path.join(bin, 'bun'));
-    const run = (args, stdout, stderr, overrides = {}) => {
+    const invoke = (args, overrides = {}) => {
       const result = spawnSync(input, ['connector', 'list', ...args], {
         cwd, timeout: 5000, env: {
           HOME: home, TMPDIR: scratch, LC_ALL: 'C',
@@ -40,6 +40,10 @@ test('installed connector list keeps empty and populated local catalog output di
       });
       assert.ifError(result.error);
       assert.equal(result.signal, null);
+      return result;
+    };
+    const run = (args, stdout, stderr, overrides) => {
+      const result = invoke(args, overrides);
       assert.equal(result.status, 0);
       assert.deepEqual(result.stdout, Buffer.from(stdout), 'stdout bytes');
       assert.deepEqual(result.stderr, Buffer.from(stderr), 'stderr bytes');
@@ -88,6 +92,26 @@ test('installed connector list keeps empty and populated local catalog output di
     run(['--json'], 'null\n', '', {
       NEURA_HOME: neuraHome, NEURA_PLUGIN_BUNDLE_ROOT: emptyRoot,
     });
+
+    // A readable but empty catalog differs from an absent or unusable catalog.
+    const fixtureDir = path.join(emptyRoot, plugin, 'assets', 'connectors');
+    fs.mkdirSync(fixtureDir, { recursive: true });
+    const fixtureFile = path.join(fixtureDir, 'connectors.yaml');
+    const env = { NEURA_PLUGIN_BUNDLE_ROOT: emptyRoot };
+    const emptyJson = JSON.stringify({ version: '1', reference: '', connectors: [] }, null, 2) + '\n';
+    for (const yaml of ['{}\n', 'connectors: []\n', 'connectors: null\n']) {
+      fs.writeFileSync(fixtureFile, yaml);
+      run(['--json'], emptyJson, '', env);
+    }
+    fs.writeFileSync(fixtureFile, 'connectors: [demo]\n');
+    run(['--json'], 'null\n', '', env);
+
+    fs.writeFileSync(fixtureFile, 'connectors: [\n');
+    const malformed = invoke(['--json'], env);
+    assert.equal(malformed.status, 1, 'malformed YAML is a command failure');
+    assert.equal(malformed.stdout.length, 0, 'failure cannot be catalog data on stdout');
+    // The Bun diagnostic wording and source paths are not part of this contract.
+    assert.ok(malformed.stderr.toString().trim(), 'failure produces a stderr diagnostic');
   } finally {
     fs.rmSync(scratch, { recursive: true, force: true });
   }
