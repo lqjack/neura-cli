@@ -690,3 +690,31 @@ The pooled ratios were about 54× at the median and 34× at P95, below 100×.
 Block variability is visible above. These results do not estimate end-to-end
 CLI performance, resource savings, macOS or Windows behavior, or production
 behavior. No package was published.
+
+### Linux stdout consumers: early close versus failed write
+
+On one isolated Linux x86_64 host (Node 24.24.0, Bun 1.3.5, rustc 1.85.1),
+compare the npm-installed bin from the **local** package archive at
+`7618258e760d37744e1a388d14144045aa4a3aee` (SHA-256
+`cafcc3de52e6b4733642c3f265063a03e3121ea5af1323c9388e2a54c741ef55`)
+with the opt-in Rust binary from composition `3583ce17bc0b02f4f588ab166ab30146154e39d8`
+(SHA-256 `2c33233a07af5f0dadc3c0fc18c9adef0931d3fa3fb6ae50843fb10ee577fb7e`).
+The Rust entry blob `bb5766109156ec9119206dc705c089d790d87bb6` is unchanged
+in the reviewed draft. This is a behavior check, not another benchmark.
+
+Run `help` and `--version` with each binary from an empty temporary HOME
+and working directory, with networking blocked. Capture normal output;
+then run with stdout connected to a pipe whose read end was closed **before**
+launch; finally direct stdout to Linux `/dev/full` and capture stderr:
+
+| Stdout sink | Installed CLI | Opt-in Rust |
+| --- | --- | --- |
+| Normal collector | Exit 0, empty stderr; 3,251 help bytes or 6 version bytes | Identical bytes and status |
+| Pipe with no reader | Exit 0, empty stderr | Exit 0, empty stderr |
+| `/dev/full` | Exit 0, empty stderr | Exit 1, diagnostic for a failed write (`ENOSPC`) |
+
+Rust treats a closed reader as normal, but reports other output errors.
+That is an intentional exception in the experiment, not full parity or
+approval to replace the default launcher. Review the exception before
+broadening adoption. This did not test macOS, Windows, publishing, or
+other commands.
