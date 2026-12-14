@@ -18,11 +18,28 @@ elif [ "$#" -ne 0 ]; then
   exit 2
 fi
 repo="$(cd -- "$(dirname -- "$0")/.." && pwd)"
+# Check the release identity even in pack-only mode, before any packaging.
+node - "$repo" <<'JS'
+const { join } = require('node:path');
+const root = process.argv[2];
+const source = require(join(root, 'package.json'));
+const lock = require(join(root, 'package-lock.json'));
+const rootLock = lock.packages?.[''];
+if (!rootLock || !['name', 'version'].every(key =>
+  typeof source[key] === 'string' && source[key] &&
+  source[key] === lock[key] && source[key] === rootLock[key])) {
+  console.error('npm lock root identity does not match package.json');
+  process.exitCode = 2;
+} else if (!['bin/neura.js', './bin/neura.js'].includes(source.bin?.neura)) {
+  console.error('package.json must expose the neura launcher at bin/neura.js');
+  process.exitCode = 2;
+}
+JS
 scratch="$(mktemp -d)"
 trap 'rm -rf -- "$scratch"' EXIT
 mkdir "$scratch/one" "$scratch/two" "$scratch/cache"
 if [ "$smoke" = true ]; then
-  node "$repo/scripts/stage-locked-cli-deps.mjs" "$repo" "$scratch/dependencies" "${dependency_archives[@]}"
+  bun "$repo/scripts/stage-locked-cli-deps.mjs" "$repo" "$scratch/dependencies" "${dependency_archives[@]}"
   dependency_archives=("$scratch/dependencies/"*.tgz)
 fi
 cd "$repo"
@@ -34,16 +51,22 @@ done
 filename="$(node -p 'require(process.argv[1])[0].filename' "$scratch/one/result.json")"
 case "$filename" in neuradesk-cli-*.tgz) ;; *) echo 'Unexpected npm archive name' >&2; exit 1;; esac
 cmp -- "$scratch/one/$filename" "$scratch/two/$filename"
-node - "$scratch/one/result.json" "$scratch/one/$filename" <<'JS'
+pack_receipt="$(node - "$scratch/one/result.json" "$scratch/one/$filename" <<'JS'
 const [manifest, archive] = process.argv.slice(2);
 const fs = require('node:fs'), crypto = require('node:crypto');
 const [p] = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+const source = require('./package.json');
+if (p.name !== source.name || p.version !== source.version) {
+  throw Error('npm pack identity does not match package.json');
+}
 for (const path of ['package.json','.env.example','CONTRIBUTING.md','bin/neura.js','tsconfig.json','src/cli.ts','src/lib/neura-cli/send-client.ts']) {
   if (!p.files.some(file => file.path === path)) throw Error('missing package entry: ' + path);
 }
 const digest = crypto.createHash('sha256').update(fs.readFileSync(archive)).digest('hex');
 console.log(JSON.stringify({ name: p.name, version: p.version, digest, files: p.files.length }));
 JS
+)"
+printf '%s\n' "$pack_receipt"
 
 if [ "$smoke" = true ]; then
   mkdir "$scratch/home" "$scratch/install"
@@ -64,6 +87,8 @@ YAML
     env -i PATH="$PATH" HOME="$scratch/home" npm_config_cache="$scratch/cache" \
       npm --prefix "$scratch/install" install --offline --ignore-scripts --no-audit --no-fund \
       --no-package-lock "$scratch/one/$filename" "${dependency_archives[@]}" >&2
+    node "$repo/scripts/verify-installed-cli-identity.mjs" "$scratch/install" \
+      "$scratch/one/$filename" "$pack_receipt" >"$scratch/install-identity.json"
     env -i PATH="$PATH" HOME="$scratch/home" "$scratch/install/node_modules/.bin/neura" help >"$scratch/help.txt"
     # Help may bypass the full dispatcher. Exercise a real local YAML catalog.
     env -i PATH="$PATH" HOME="$scratch/home" NEURA_PLUGIN_BUNDLE_ROOT="$scratch/plugin bundles" \
@@ -87,5 +112,5 @@ assert.deepEqual(JSON.parse(fs.readFileSync(process.argv[2], 'utf8')), {
   }],
 });
 JS
-  printf '%s\n' '{"installedCliSmoke":"passed"}'
+  node -p 'JSON.stringify({installedCliSmoke:"passed", ...require(process.argv[1])})' "$scratch/install-identity.json"
 fi
