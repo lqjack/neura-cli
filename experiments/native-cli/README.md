@@ -29,6 +29,21 @@ exits 2. The temporary build does not replace any installed CLI. This wrapper
 is a correctness gate, not a benchmark, production rollout or portability
 receipt. Record the exact archive and host before interpreting other timings.
 
+## Offline installed connector catalog contract
+
+Use the repository's matching offline npm install and its pinned toolchain.
+From the checkout, run this POSIX test with a disposable network-disabled environment:
+
+```sh
+NEURA_TEST_INSTALLED_BIN=/path/to/prefix/node_modules/.bin/neura \
+NEURA_TEST_BUN=/path/to/bun node --test experiments/native-cli/test-installed-connector-list.cjs
+```
+
+The test uses an empty temporary HOME and then a synthetic local catalog. It
+checks exit status, stdout and stderr for text and JSON modes. It does not
+import a connector, read a user's configuration, or implement/timestamp Rust
+`connector list`. This is a compatibility prerequisite, not a benchmark.
+
 ## Reproduce
 
 - Use the standalone CLI commit
