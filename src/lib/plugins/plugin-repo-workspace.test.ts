@@ -1,0 +1,86 @@
+import { afterEach, describe, expect, test } from "bun:test"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { loadPluginConnectorCatalog } from "./plugin-repo-workspace"
+
+const previousRoot = process.env.NEURA_PLUGIN_BUNDLE_ROOT
+let scratch: string | undefined
+afterEach(() => {
+  if (scratch) rmSync(scratch, { recursive: true, force: true })
+  if (previousRoot === undefined) delete process.env.NEURA_PLUGIN_BUNDLE_ROOT
+  else process.env.NEURA_PLUGIN_BUNDLE_ROOT = previousRoot
+})
+
+function writeCatalog(yaml: string) {
+  scratch = mkdtempSync(join(tmpdir(), "neura-connector-catalog-"))
+  const slug = scratch.split(/[\\/]/).at(-1)!
+  const dir = join(scratch, slug, "assets", "connectors")
+  mkdirSync(dir, { recursive: true })
+  process.env.NEURA_PLUGIN_BUNDLE_ROOT = scratch
+  writeFileSync(join(dir, "connectors.yaml"), yaml)
+  return slug
+}
+
+describe("local connector catalog", () => {
+  test("does not report optional YAML connectors as required", () => {
+    const slug = writeCatalog(`version: 1
+connectors:
+  - id: explicit
+    required: true
+  - id: optional
+    required: false
+  - id: templated-enabled
+    required: " TRUE "
+  - id: templated-disabled
+    required: "false"
+  - id: blank
+    required: " "
+  - id: omitted
+  - id: unknown
+    required: "automatic"
+`)
+    expect(loadPluginConnectorCatalog(slug)?.connectors.map(({ id, required }) => [id, required]))
+      .toEqual([
+        ["explicit", true], ["optional", false], ["templated-enabled", true],
+        ["templated-disabled", false], ["blank", false], ["omitted", false], ["unknown", false],
+      ])
+  })
+})
+
+describe("local catalog document shape", () => {
+  for (const [label, yaml] of [
+    ["zero-byte file", ""],
+    ["comments-only file", "# not configured\n"],
+    ["scalar", "unused placeholder\n"],
+    ["sequence", "- unused placeholder\n"],
+  ]) {
+    test(`does not treat ${label} as a readable catalog`, () => {
+      expect(loadPluginConnectorCatalog(writeCatalog(yaml))).toBeNull()
+    })
+  }
+
+  test("preserves a readable explicitly empty catalog", () => {
+    const catalog = loadPluginConnectorCatalog(writeCatalog("version: 7\nconnectors: []\n"))
+    expect(catalog).toEqual({ version: "7", reference: "", connectors: [] })
+  })
+})
+
+describe("local catalog entries", () => {
+  for (const [label, yaml] of [
+    ["scalar collection", "connectors: placeholder\n"],
+    ["mapping collection", "connectors: {first: fixture}\n"],
+    ["mixed null row", "connectors:\n  - id: retained\n  - null\n"],
+    ["scalar row", "connectors: [placeholder]\n"],
+    ["nested sequence row", "connectors: [[placeholder]]\n"],
+  ]) {
+    test(`does not report ${label} as a readable catalog`, () => {
+      expect(loadPluginConnectorCatalog(writeCatalog(yaml))).toBeNull()
+    })
+  }
+
+  test("preserves a legacy mapping without a connector collection", () => {
+    const catalog = loadPluginConnectorCatalog(writeCatalog("version: 7\nreference: legacy\n"))
+    expect(catalog).toEqual({ version: "7", reference: "legacy", connectors: [] })
+  })
+})
