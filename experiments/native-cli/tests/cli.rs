@@ -20,7 +20,15 @@ fn unsupported_requests_cannot_dispatch_or_fall_back() {
         let out = command().args(args).output().unwrap();
         assert_eq!(out.status.code(), Some(2));
         assert!(out.stdout.is_empty());
-        assert!(String::from_utf8_lossy(&out.stderr).contains("Use the existing `neura` CLI"));
+        let supported = if option_env!("NEURA_NATIVE_PACKAGE_VERSION_LINE").is_some() {
+            "`help` and `--version`"
+        } else {
+            "`help`"
+        };
+        let expected = format!(
+            "Native experiment only supports {supported}. Use the existing `neura` CLI for other commands.\n"
+        );
+        assert_eq!(out.stderr, expected.as_bytes());
     }
 }
 

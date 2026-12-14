@@ -26,6 +26,11 @@ fn main() -> ExitCode {
             }
         };
     }
-    eprintln!("Native experiment only supports `help`. Use the existing `neura` CLI for other commands.");
+    let supported = if option_env!("NEURA_NATIVE_PACKAGE_VERSION_LINE").is_some() {
+        "`help` and `--version`"
+    } else {
+        "`help`"
+    };
+    eprintln!("Native experiment only supports {supported}. Use the existing `neura` CLI for other commands.");
     ExitCode::from(2)
 }
