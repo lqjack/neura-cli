@@ -31,11 +31,11 @@ test('installed connector list keeps empty and populated local catalog output di
     for (const dir of [cwd, home, bin]) fs.mkdirSync(dir);
     fs.symlinkSync(fs.realpathSync(process.execPath), path.join(bin, 'node'));
     fs.symlinkSync(fs.realpathSync(bun), path.join(bin, 'bun'));
-    const run = (args, stdout, stderr) => {
+    const run = (args, stdout, stderr, overrides = {}) => {
       const result = spawnSync(input, ['connector', 'list', ...args], {
         cwd, timeout: 5000, env: {
           HOME: home, TMPDIR: scratch, LC_ALL: 'C',
-          PATH: bin,
+          PATH: bin, ...overrides,
         },
       });
       assert.ifError(result.error);
@@ -51,22 +51,43 @@ test('installed connector list keeps empty and populated local catalog output di
     run([], '', banner + `  (no assets/connectors/connectors.yaml for ${plugin})\n` + reference);
     run(['--json'], 'null\n', '');
 
-    const catalog = path.join(home, '.neura', 'plugins', plugin, 'assets', 'connectors');
-    fs.mkdirSync(catalog, { recursive: true });
-    fs.writeFileSync(path.join(catalog, 'connectors.yaml'), [
-      'version: 2', 'reference: local-fixture', 'connectors:',
-      '  - id: demo', '    label: Test', '    description: synthetic catalog only',
-      '    required: " TRUE "', '    required_env: [SAMPLE]', '',
-    ].join('\n'));
-    run([], '', banner + '  - demo: synthetic catalog only\n' + reference);
-    run(['--json'], JSON.stringify({
+    const catalog = (root, reference) => {
+      const dir = path.join(root, plugin, 'assets', 'connectors');
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, 'connectors.yaml'), [
+        'version: 2', 'reference: ' + reference, 'connectors:',
+        '  - id: demo', '    label: Test', '    description: synthetic catalog only',
+        '    required: " TRUE "', '    required_env: [SAMPLE]', '',
+      ].join('\n'));
+    };
+    const json = reference => JSON.stringify({
       version: '2',
-      reference: 'local-fixture',
+      reference,
       connectors: [{
         id: 'demo', label: 'Test', description: 'synthetic catalog only',
         required: true, requiredEnv: ['SAMPLE'], envSource: 'optional',
       }],
-    }, null, 2) + '\n', '');
+    }, null, 2) + '\n';
+
+    catalog(path.join(home, '.neura', 'plugins'), 'local-fixture');
+    run([], '', banner + '  - demo: synthetic catalog only\n' + reference);
+    run(['--json'], json('local-fixture'), '');
+
+    // Give each simultaneous location a distinct source marker. This catches
+    // either override being ignored or an explicit empty root falling back.
+    const neuraHome = path.join(scratch, 'alternate home');
+    const bundleRoot = path.join(scratch, 'bundle root');
+    const emptyRoot = path.join(scratch, 'empty root');
+    fs.mkdirSync(emptyRoot);
+    catalog(path.join(neuraHome, 'plugins'), 'alternate-home-fixture');
+    catalog(bundleRoot, 'explicit-root-fixture');
+    run(['--json'], json('alternate-home-fixture'), '', { NEURA_HOME: neuraHome });
+    run(['--json'], json('explicit-root-fixture'), '', {
+      NEURA_HOME: neuraHome, NEURA_PLUGIN_BUNDLE_ROOT: bundleRoot,
+    });
+    run(['--json'], 'null\n', '', {
+      NEURA_HOME: neuraHome, NEURA_PLUGIN_BUNDLE_ROOT: emptyRoot,
+    });
   } finally {
     fs.rmSync(scratch, { recursive: true, force: true });
   }
