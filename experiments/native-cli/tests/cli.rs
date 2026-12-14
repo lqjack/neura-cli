@@ -16,8 +16,22 @@ fn help_matches_snapshot_without_a_runtime_in_path() {
 
 #[test]
 fn unsupported_requests_cannot_dispatch_or_fall_back() {
-    for args in [vec![], vec!["--help"], vec!["send", "example"], vec!["help", "extra"]] {
+    for args in [vec![], vec!["--help"], vec!["send", "example"], vec!["help", "extra"], vec!["--version", "extra"], vec!["version"]] {
         let out = command().args(args).output().unwrap();
+        assert_eq!(out.status.code(), Some(2));
+        assert!(out.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&out.stderr).contains("Use the existing `neura` CLI"));
+    }
+}
+
+#[test]
+fn version_only_exists_in_opt_in_builds() {
+    let out = command().arg("--version").output().unwrap();
+    if let Some(version) = option_env!("NEURA_NATIVE_PACKAGE_VERSION_LINE") {
+        assert!(out.status.success());
+        assert!(out.stderr.is_empty());
+        assert_eq!(out.stdout, version.as_bytes());
+    } else {
         assert_eq!(out.status.code(), Some(2));
         assert!(out.stdout.is_empty());
         assert!(String::from_utf8_lossy(&out.stderr).contains("Use the existing `neura` CLI"));

@@ -8,6 +8,27 @@ dispatch. The public npm entry, workflows, auth, config, routing and publishing
 are unchanged. The help bytes are the existing CLI snapshot, including
 commands that are **not** available in this experiment.
 
+## Optional package-version parity
+
+The default, dependency-free Rust build still handles only positional `help`.
+For a version-only experiment, the following check reads the repository's
+`package.json` and the manifest beside the actual offline-installed npm bin:
+
+```sh
+node experiments/native-cli/version-parity.cjs /absolute/prefix/node_modules/.bin/neura
+```
+
+Use a disposable, scripts-disabled offline npm install from the matching
+source tree with its lock-pinned dependencies. The wrapper requires both
+package identities to agree, verifies the installed launcher's exit status,
+stdout and stderr, then builds Rust with Cargo `--offline --locked` and
+compares the exact same output. The wrapper derives the opt-in compile-time
+line from the npm manifest (including its newline), not from the Rust crate
+version or a checked-in duplicate. Without this input, `--version` still
+exits 2. The temporary build does not replace any installed CLI. This wrapper
+is a correctness gate, not a benchmark, production rollout or portability
+receipt. Record the exact archive and host before interpreting other timings.
+
 ## Reproduce
 
 - Use the standalone CLI commit
