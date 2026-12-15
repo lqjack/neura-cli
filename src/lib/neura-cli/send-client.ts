@@ -241,15 +241,17 @@ export async function runSendMessage(
   for (;;) {
     const remaining = deadline - performance.now()
     if (!(remaining > 0)) break
+    // Preserve the shorter per-read timeout used by deskFetch.
+    const pollTimeoutCapMs = 120_000
+    let pollSignal: AbortSignal | undefined
     let snap: CliTaskPollResult
     try {
-      snap = await pollCliTask(submit.taskId, {
-        ...opts,
-        // Preserve the shorter per-read timeout used by deskFetch.
-        signal: AbortSignal.timeout(Math.min(120_000, Math.ceil(remaining))),
-      })
+      pollSignal = AbortSignal.timeout(Math.min(pollTimeoutCapMs, Math.ceil(remaining)))
+      snap = await pollCliTask(submit.taskId, { ...opts, signal: pollSignal })
     } catch (cause) {
-      if (performance.now() >= deadline) break
+      // When this timer carries the overall deadline, an abort also counts
+      // if the monotonic clock sample still rounds just below the deadline.
+      if (performance.now() >= deadline || (remaining <= pollTimeoutCapMs && pollSignal?.aborted)) break
       throw new CliTaskTrackingError(submit.taskId, cause)
     }
     if (performance.now() >= deadline) break
