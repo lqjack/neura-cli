@@ -45,3 +45,29 @@ fn version_only_exists_in_opt_in_builds() {
         assert!(String::from_utf8_lossy(&out.stderr).contains("Use the existing `neura` CLI"));
     }
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn unwritable_diagnostics_do_not_change_unsupported_exit_status() {
+    use std::fs::OpenOptions;
+    use std::process::Stdio;
+
+    let full = OpenOptions::new().write(true).open("/dev/full").unwrap();
+    let out = command().arg("--help").stderr(Stdio::from(full)).output().unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(out.stdout.is_empty());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn unwritable_diagnostics_preserve_stdout_failure_status() {
+    use std::fs::OpenOptions;
+    use std::process::Stdio;
+
+    let full = || OpenOptions::new().write(true).open("/dev/full").unwrap();
+    let out = command().arg("help")
+        .stdout(Stdio::from(full()))
+        .stderr(Stdio::from(full()))
+        .output().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+}

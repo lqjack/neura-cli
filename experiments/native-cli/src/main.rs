@@ -21,7 +21,7 @@ fn main() -> ExitCode {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) if e.kind() == io::ErrorKind::BrokenPipe => ExitCode::SUCCESS,
             Err(e) => {
-                eprintln!("neura-native-experiment: {e}");
+                let _ = writeln!(io::stderr().lock(), "neura-native-experiment: {e}");
                 ExitCode::FAILURE
             }
         };
@@ -31,6 +31,9 @@ fn main() -> ExitCode {
     } else {
         "`help`"
     };
-    eprintln!("Native experiment only supports {supported}. Use the existing `neura` CLI for other commands.");
+    let _ = writeln!(
+        io::stderr().lock(),
+        "Native experiment only supports {supported}. Use the existing `neura` CLI for other commands."
+    );
     ExitCode::from(2)
 }
