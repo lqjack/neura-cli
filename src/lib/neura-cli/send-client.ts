@@ -170,6 +170,9 @@ export async function pollCliTask(
   if (!r.ok || !r.data) {
     throw new Error(r.error ?? `poll failed HTTP ${r.status}`)
   }
+  if (r.status !== 200) {
+    throw new Error(`Invalid poll response: expected HTTP 200 (received ${r.status})`)
+  }
   if (typeof r.data.done !== "boolean") {
     throw new Error("Invalid poll response: expected boolean done flag")
   }

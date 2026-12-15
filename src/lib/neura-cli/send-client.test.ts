@@ -271,6 +271,49 @@ describe("optional terminal report text on status readback", () => {
   }
 })
 
+describe("legacy Desk poll HTTP response", () => {
+  const taskId = "fixture/poll-http"
+  const completed = { taskId, status: "completed", done: true }
+  for (const httpStatus of [200, 202, 206]) {
+    test("requires a final status readback on HTTP " + httpStatus, async () => {
+      const requests: string[] = []
+      const updates: unknown[] = []
+      const server = Bun.serve({
+        hostname: "127.0.0.1",
+        port: 0,
+        fetch(request) {
+          requests.push(request.method + " " + new URL(request.url).pathname)
+          if (request.method === "POST") {
+            return Response.json({ taskId, status: "queued" }, { status: 202 })
+          }
+          return Response.json(completed, { status: httpStatus })
+        },
+      })
+      try {
+        const tracked = runSendMessage("fixture", {
+          serverUrl: server.url.origin, timeoutMs: 5_000,
+          onStatus: state => updates.push(state),
+        })
+        if (httpStatus === 200) {
+          expect((await tracked).result).toEqual(completed)
+          expect(updates).toEqual([completed])
+        } else {
+          await expect(tracked).rejects.toMatchObject({
+            name: "CliTaskTrackingError", taskId,
+            cause: expect.objectContaining({
+              message: "Invalid poll response: expected HTTP 200 (received " + httpStatus + ")",
+            }),
+          })
+          expect(updates).toEqual([])
+        }
+        expect(requests).toEqual(["POST /api/cli/send", "GET /api/cli/tasks/fixture%2Fpoll-http"])
+      } finally {
+        server.stop(true)
+      }
+    })
+  }
+})
+
 describe("legacy Desk status and done agreement", () => {
   const taskId = "fixture/legacy-status"
   for (const [status, done, invalid, keepPolling] of [
