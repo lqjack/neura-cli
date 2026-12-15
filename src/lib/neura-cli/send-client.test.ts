@@ -271,6 +271,43 @@ describe("optional terminal report text on status readback", () => {
   }
 })
 
+describe("Desk HTTP error readback", () => {
+  const taskId = "fixture/http-error"
+  for (const [label, error, expected] of [
+    ["nested error", { kind: "fixture-unavailable" }, "HTTP 503"],
+    ["numeric error", 503, "HTTP 503"],
+    ["boolean error", false, "HTTP 503"],
+    ["text error", "  service temporarily unavailable  ", "service temporarily unavailable"],
+  ] as const) {
+    test(label + " preserves the HTTP read failure and acknowledged task ID", async () => {
+      const requests: string[] = []
+      const updates: unknown[] = []
+      const server = Bun.serve({
+        hostname: "127.0.0.1",
+        port: 0,
+        fetch(request) {
+          requests.push(request.method + " " + new URL(request.url).pathname)
+          if (request.method === "POST") {
+            return Response.json({ taskId, status: "queued" }, { status: 202 })
+          }
+          return Response.json({ error }, { status: 503 })
+        },
+      })
+      try {
+        await expect(runSendMessage("fixture", {
+          serverUrl: server.url.origin, timeoutMs: 5_000, onStatus: state => updates.push(state),
+        })).rejects.toMatchObject({
+          name: "CliTaskTrackingError", taskId, cause: expect.objectContaining({ message: expected }),
+        })
+        expect(updates).toEqual([])
+        expect(requests).toEqual(["POST /api/cli/send", "GET /api/cli/tasks/fixture%2Fhttp-error"])
+      } finally {
+        server.stop(true)
+      }
+    })
+  }
+})
+
 describe("legacy Desk poll HTTP response", () => {
   const taskId = "fixture/poll-http"
   const completed = { taskId, status: "completed", done: true }
