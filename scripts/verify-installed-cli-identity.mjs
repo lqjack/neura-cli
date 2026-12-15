@@ -69,10 +69,13 @@ for (const entry of required) {
 // comparing bytes, so a counted but omitted runtime member cannot be missed.
 const isRuntime = path => path === 'package.json' || path === 'tsconfig.json' || /^(bin|src)\//.test(path);
 const runtimeEntries = [...entries].filter(isRuntime);
-// For Linux packaging, read filenames in UTF-8 even under an ASCII caller
-// locale. Keep tar's normal escaping for control characters.
-const listingEnv = process.platform === 'linux' ? { ...process.env, LC_ALL: 'C.UTF-8' } : process.env;
-const archivedRuntime = execFileSync('tar', ['-tf', archive], { encoding: 'utf8', env: listingEnv })
+// Read the archive with the verifier's own options, not a caller's tar
+// display preferences. On Linux use UTF-8 even under an ASCII caller locale,
+// while keeping tar's normal escaping for control characters.
+const tarEnv = { ...process.env };
+delete tarEnv.TAR_OPTIONS;
+if (process.platform === 'linux') tarEnv.LC_ALL = 'C.UTF-8';
+const archivedRuntime = execFileSync('tar', ['-tf', archive], { encoding: 'utf8', env: tarEnv })
   .split('\n')
   .filter(member => member.startsWith('package/') && !member.endsWith('/'))
   .map(member => member.slice('package/'.length))
@@ -85,7 +88,7 @@ if (archivedRuntime.length !== runtimeEntries.length ||
 
 // Bind the dispatcher imports, not merely the files reached by the smoke command.
 for (const entry of runtimeEntries) {
-  const packedBytes = execFileSync('tar', ['-xOf', archive, 'package/' + entry]);
+  const packedBytes = execFileSync('tar', ['-xOf', archive, 'package/' + entry], { env: tarEnv });
   const installedPath = join(installedRoot, entry);
   try {
     if (lstatSync(installedPath).isFile() && realpathSync(installedPath) === installedPath &&

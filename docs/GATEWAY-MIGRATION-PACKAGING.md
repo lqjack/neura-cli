@@ -49,14 +49,16 @@ binds npm's pack inventory to the same archive using its SHA-512 integrity
 and size and checks runtime membership against the tar index. Installed
 `package.json`, `tsconfig.json`, and every archived regular
 runtime file under `bin/` and `src/` must match the corresponding tar member
-byte for byte (using `tar` with gzip and stdout support). An extra installed
+byte for byte (using `tar` with gzip and stdout support). The verifier ignores
+`TAR_OPTIONS` for these tar reads; on Linux it uses a UTF-8 locale for archive
+filenames even when the caller runs in an ASCII locale. An extra installed
 entry under `bin/` or `src/` also rejects the receipt; matching every packed
 file is not sufficient if an older runtime file was left behind. Empty
 directories are not considered runtime entries. The packaged TypeScript
 configuration binds the `@/*` alias used by the Bun dispatcher.
 The resolved POSIX launcher must also be executable by the smoke process and
 start with the package's exact `#!/usr/bin/env node` line with an LF terminator.
-A direct Node invocation is not a substitute for launching npm's installed bin.
+A direct Node invocation is not a substitute for launching npm's installed bin. This POSIX check does not validate Windows's `neura.cmd` launcher.
 This is not a whole-install comparison: docs, demos and dependency trees are
 outside this receipt, and actual help and catalog execution remain required.
 Require an exit status of zero and an `installedCliSmoke: "passed"` receipt whose

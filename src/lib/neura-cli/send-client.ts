@@ -162,6 +162,15 @@ export async function pollCliTask(
   return r.data
 }
 
+/** A task was acknowledged; only subsequent tracking failed. */
+export class CliTaskTrackingError extends Error {
+  constructor(readonly taskId: string, cause: unknown) {
+    const detail = cause instanceof Error ? cause.message : String(cause)
+    super(`Task ${JSON.stringify(taskId)} was acknowledged, but its status could not be read: ${detail}`, { cause })
+    this.name = "CliTaskTrackingError"
+  }
+}
+
 export async function runSendMessage(
   message: string,
   opts: {
@@ -192,7 +201,12 @@ export async function runSendMessage(
   const deadline = Date.now() + (opts.timeoutMs ?? 600_000)
 
   while (Date.now() < deadline) {
-    const snap = await pollCliTask(submit.taskId, opts)
+    let snap: CliTaskPollResult
+    try {
+      snap = await pollCliTask(submit.taskId, opts)
+    } catch (cause) {
+      throw new CliTaskTrackingError(submit.taskId, cause)
+    }
     opts.onStatus?.(snap)
     if (snap.done) return { submit, result: snap }
     if (snap.status === "pending_review" || snap.status === "awaiting_approval") {

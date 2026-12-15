@@ -12,7 +12,10 @@ const verifier = fileURLToPath(new URL('../scripts/verify-installed-cli-identity
 const extraRuntime = ['bin/dispatch-helper.js', 'src/lib/neura-cli/dispatcher-fixture.ts'];
 const unchangedRuntime = ['docs/guide.md'];
 const utf8Runtime = 'src/lib/neura-cli/协作 标记.ts';
-const utf8Cases = ['matching UTF-8 runtime file', 'stale UTF-8 runtime file'];
+const utf8Cases = ['matching UTF-8 runtime file', 'stale UTF-8 runtime file',
+                   'matching UTF-8 runtime with caller tar quoting', 'stale UTF-8 runtime with caller tar quoting'];
+const tarQuotingCases = utf8Cases.slice(2);
+const matchingUtf8Cases = new Set(utf8Cases.filter(fault => fault.startsWith('matching')));
 const leftoverRuntime = ['bin/retired-fixture.js', 'src/retired-fixture.ts', 'src/previous-version/nested/leftover.txt'];
 const extraDocumentation = 'docs/extra-local-note.md';
 const manifestFaults = ['missing pack inventory', 'incomplete pack inventory', 'mismatched pack inventory', 'duplicate pack inventory',
@@ -148,7 +151,7 @@ for (const fault of [null, 'installed version', 'launcher', 'missing launcher', 
         const remaining = join(installed, fault);
         mkdirSync(dirname(remaining), { recursive: true });
         writeFileSync(remaining, 'leftover test file\n');
-      } else if (fault === 'stale UTF-8 runtime file') {
+      } else if (withUtf8 && !matchingUtf8Cases.has(fault)) {
         writeFileSync(join(installed, utf8Runtime), '// stale local fixture bytes\n');
       } else if (fault && !manifestFaults.includes(fault) && !withUtf8) {
         writeFileSync(join(installed, fault), '// stale local fixture bytes\n');
@@ -168,9 +171,11 @@ for (const fault of [null, 'installed version', 'launcher', 'missing launcher', 
       const receipt = { ...identity, files: packedFileCount };
       const run = spawnSync(process.execPath, [verifier, prefix, archive, JSON.stringify(receipt), inventory],
                             { encoding: 'utf8', timeout: 5000,
-                              env: withUtf8 ? { ...env, LC_ALL: 'C' } : process.env });
+                              env: withUtf8 ? { ...env, LC_ALL: 'C',
+                                ...(tarQuotingCases.includes(fault) ? { TAR_OPTIONS: '--quoting-style=shell-always' } : {}),
+                              } : process.env });
       assert.ifError(run.error);
-      if (!fault || unchangedRuntime.includes(fault) || fault === extraDocumentation || fault === 'matching UTF-8 runtime file') {
+      if (!fault || unchangedRuntime.includes(fault) || fault === extraDocumentation || matchingUtf8Cases.has(fault)) {
         assert.equal(run.status, 0, run.stderr);
         assert.deepEqual(JSON.parse(run.stdout), identity);
         // The real npm-installed link launches only after verification. The fixture does not need Bun.
@@ -202,7 +207,8 @@ for (const fault of [null, 'installed version', 'launcher', 'missing launcher', 
                          'mismatched pack inventory': 'npm pack inventory does not match the staged archive',
                          'duplicate pack inventory': 'npm pack inventory contains an invalid or repeated file',
                          'same-size stale runtime inventory': 'npm pack inventory does not cover the archived CLI runtime files',
-                         'stale UTF-8 runtime file': 'installed CLI entry differs from the staged archive: ' + utf8Runtime };
+                         'stale UTF-8 runtime file': 'installed CLI entry differs from the staged archive: ' + utf8Runtime,
+                         'stale UTF-8 runtime with caller tar quoting': 'installed CLI entry differs from the staged archive: ' + utf8Runtime };
         assert.notEqual(run.status, 0);
         assert.equal(run.stdout, '');
         assert.ok(run.stderr.includes(reason[fault]), run.stderr);
