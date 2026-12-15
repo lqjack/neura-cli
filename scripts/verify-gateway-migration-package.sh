@@ -88,7 +88,7 @@ YAML
       npm --prefix "$scratch/install" install --offline --ignore-scripts --no-audit --no-fund \
       --no-package-lock "$scratch/one/$filename" "${dependency_archives[@]}" >&2
     node "$repo/scripts/verify-installed-cli-identity.mjs" "$scratch/install" \
-      "$scratch/one/$filename" "$pack_receipt" >"$scratch/install-identity.json"
+      "$scratch/one/$filename" "$pack_receipt" "$scratch/one/result.json" >"$scratch/install-identity.json"
     env -i PATH="$PATH" HOME="$scratch/home" "$scratch/install/node_modules/.bin/neura" help >"$scratch/help.txt"
     # Help may bypass the full dispatcher. Exercise a real local YAML catalog.
     env -i PATH="$PATH" HOME="$scratch/home" NEURA_PLUGIN_BUNDLE_ROOT="$scratch/plugin bundles" \
