@@ -699,8 +699,11 @@ compare the npm-installed bin from the **local** package archive at
 `cafcc3de52e6b4733642c3f265063a03e3121ea5af1323c9388e2a54c741ef55`)
 with the opt-in Rust binary from composition `3583ce17bc0b02f4f588ab166ab30146154e39d8`
 (SHA-256 `2c33233a07af5f0dadc3c0fc18c9adef0931d3fa3fb6ae50843fb10ee577fb7e`).
-The Rust entry blob `bb5766109156ec9119206dc705c089d790d87bb6` is unchanged
-in the reviewed draft. This is a behavior check, not another benchmark.
+This is a historical behavior check for Rust entry blob
+`bb5766109156ec9119206dc705c089d790d87bb6`, not another benchmark. The latest
+entry changes the unsupported-argument hint for version-enabled builds. Treat
+the table below as evidence for the pinned historical binary, not a current
+output-device result.
 
 Run `help` and `--version` with each binary from an empty temporary HOME
 and working directory, with networking blocked. Capture normal output;

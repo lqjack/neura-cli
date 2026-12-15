@@ -6,8 +6,11 @@ function exercise(code,mode,flag=true,seed='856',cpu='2',affinity='2') {
   const root=fs.mkdtempSync(path.join(os.tmpdir(),"neura-bookworm-"));
   const f=p=>p.startsWith(root+"/")?p:path.join(root,p);
   const cli="/tmp/installed/@neuradesk/cli";
+  const tsconfig=cli+"/tsconfig.json";
+  const writeConfig=target=>fs.writeFileSync(f(tsconfig),JSON.stringify({compilerOptions:{target}}));
   const files=["/tmp/bench/help.txt","/tmp/bench/gnu","/tmp/bench/musl","/tmp/runtime/node","/tmp/runtime/bun",cli+"/bin/neura.js",cli+"/package.json",cli+"/src/cli.ts",cli+"/src/cli-help.ts",cli+"/src/lib/neura/branding.ts", "/bench.cjs", "/node-other"];
   for(const p of files){fs.mkdirSync(path.dirname(f(p)),{recursive:true});fs.writeFileSync(f(p),p==="/tmp/bench/help.txt"?"fixture help\n":p==="/bench.cjs"?code:p)}
+  if(mode!=="missing-tsconfig")writeConfig(mode==="different-tsconfig"?"ES2023":"ES2022");
   const launcher = f(cli+"/bin/neura.js"), node = f("/tmp/runtime/node");
   fs.writeFileSync(launcher, mode==="shell-launcher"?"#!/bin/sh\n# identical fixture output\n":"#!/usr/bin/env node\n// fixture launcher\n");
   if(mode!=="not-executable")fs.chmodSync(launcher,0o700);
@@ -33,6 +36,7 @@ function exercise(code,mode,flag=true,seed='856',cpu='2',affinity='2') {
     }
     if(calls===300 && mode==="change")fs.appendFileSync(f("/tmp/bench/musl")," changed");
     if(calls===300 && mode==="changed-help")fs.writeFileSync(f("/tmp/bench/help.txt"),"changed fixture help");
+    if(calls===300 && mode==="changed-tsconfig")writeConfig("ES2023");
     return {stdout:Buffer.from("fixture help\n"),stderr:Buffer.alloc(0),status:0,signal:null};
   };
   let error;
@@ -50,7 +54,7 @@ test("legacy output keeps its fields and has no receipt without the flag",()=>{
 })
 test("opt-in binds staged input digests and retains measured sample counts",()=>{
   const r=exercise(candidate,"stable");assert.equal(r.error,undefined);assert.equal(r.calls,460);
-  const report=r.records[0];assert.equal(Object.keys(report.measuredInputSha256).length,11);
+  const report=r.records[0];assert.equal(Object.keys(report.measuredInputSha256).length,12);
   assert.equal(report.helpSha,report.measuredInputSha256.help_snapshot);
   for(const [key,values] of Object.entries(report.samples)){assert.equal(values.length,100);assert.equal(report.stats[key].n,100)}
 })
@@ -112,4 +116,29 @@ test("both reports require the same staged Node launcher throughout",()=>{
     }
   }
   assert.deepEqual(slipped,[]);
+});
+
+test("opt-in compares identical help with different staged TypeScript configs",()=>{
+  const stable=exercise(candidate,"stable"),different=exercise(candidate,"different-tsconfig");
+  assert.equal(stable.error,undefined);assert.equal(different.error,undefined);
+  const first=stable.records[0],second=different.records[0];
+  assert.equal(first.helpSha,second.helpSha);assert.deepEqual(first.samples,second.samples);
+  for(const [report,target] of [[first,"ES2022"],[second,"ES2023"]]) {
+    const expected=crypto.createHash("sha256").update(JSON.stringify({compilerOptions:{target}})).digest("hex");
+    assert.equal(report.measuredInputSha256.typescript_config,expected);
+  }
+  assert.notEqual(first.measuredInputSha256.typescript_config,second.measuredInputSha256.typescript_config);
+});
+test("opt-in requires the staged TypeScript config before sampling",()=>{
+  const r=exercise(candidate,"missing-tsconfig");
+  assert.equal(r.calls,0);assert.equal(r.records.length,0);
+  assert.match(r.error,/(?:missing regular input: typescript_config|ENOENT:.*tsconfig\.json)/);
+  const legacy=exercise(candidate,"missing-tsconfig",false);
+  assert.equal(legacy.calls,460);assert.equal(legacy.error,undefined);
+  assert.equal(legacy.records[0].measuredInputSha256,undefined);
+});
+test("opt-in emits no receipt after staged TypeScript config drift",()=>{
+  const r=exercise(candidate,"changed-tsconfig");
+  assert.equal(r.calls,460);assert.equal(r.records.length,0);
+  assert.match(r.error,/benchmark input changed/);
 });

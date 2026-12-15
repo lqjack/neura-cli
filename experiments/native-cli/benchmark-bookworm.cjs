@@ -64,6 +64,7 @@ const readInputs = ({launcher, nodeFile}) => {
     musl: cases.musl[0],
     npm_launcher: launcher,
     package_manifest: cli + "/package.json",
+    typescript_config: cli + "/tsconfig.json",
     cli_entry: cases.bun[1],
     cli_help: cli + "/src/cli-help.ts",
     branding: cli + "/src/lib/neura/branding.ts",
