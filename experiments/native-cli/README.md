@@ -543,9 +543,9 @@ neither one run nor the lightweight Bun control is sufficient to conclude
 stable adoption. Keep the exact package/platform receipts and repeat against
 the optimized TypeScript CLI on each supported platform before deciding.
 
-## Current-main Linux replay (Bun 1.4.5)
+## Historical Linux fast-path replay (Bun 1.4.5)
 
-This uses the **current main layout with the fast TypeScript help path**,
+This used the **then-current main layout with the fast TypeScript help path**,
 not the historical eager entry. Baseline main
 `66b5c4ee6c52dc1cec153326e05de59acd56067a` (all 85 tracked blobs verified).
 The offline npm archive actually installed for the run had SHA-256
@@ -562,17 +562,36 @@ matched the lockfile; installation used local tarballs, offline with scripts
 disabled. The harness fingerprints and checks each timed input before and
 after measurement.
 
-Repeat the command under **Reproduce** three times on the same pinned CPU
-with `--n 60 --include-round-samples`. The harness interleaves four arms
-once per round and checks the expected 3,251 stdout bytes, empty stderr and
-successful exit on every invocation. **720 timed invocations** matched
-(plus 60 warmups). Two Rust integration tests and 18 benchmark acceptance
-tests passed.
+For historical replay, check out the pinned harness/Rust revision above, build
+the native binary offline, and point it at the package directory from the
+verified historical archive and its locked offline install. Do not use the
+different baseline listed under **Reproduce**. Run this command three times on
+the same pinned CPU:
+
+```bash
+python3 benchmark.py \
+  --node /absolute/path/to/node --bun /absolute/path/to/bun \
+  --native target/release/neura-native-experiment \
+  --packaged "$PREFIX/node_modules/@neuradesk/cli" \
+  --n 60 --include-round-samples
+```
+
+The historical harness launched `node bin/neura.js help` from the installed
+package. It did not time the executable entry created by npm. For a **new**
+POSIX measurement, use the current harness and matching newly pinned archive,
+add `--installed-bin "$PREFIX/node_modules/.bin/neura"`, and require the
+receipt to report `npm_wrapper_launch=installed_npm_bin`. Treat that as a
+different launch mode; do not combine it with the historical samples.
+
+The historical harness interleaved four arms once per round and checked the
+expected 3,251 stdout bytes, empty stderr and successful exit on every
+invocation. **720 timed invocations** matched (plus 60 warmups). Two Rust
+integration tests and 18 benchmark acceptance tests passed.
 
 | Marginal p95 (ms) | Run 1 | Run 2 | Run 3 |
 | --- | ---: | ---: | ---: |
-| Installed Node launcher → Bun | 36.91 | 39.12 | 38.65 |
-| Current TypeScript help, direct Bun | 5.49 | 5.84 | 5.96 |
+| Explicit Node launcher → Bun (from offline-installed package) | 36.91 | 39.12 | 38.65 |
+| Then-current TypeScript help, direct Bun | 5.49 | 5.84 | 5.96 |
 | Synthetic static-print Bun control | 13.22 | 14.59 | 14.26 |
 | Rust GNU positional help | 2.21 | 2.17 | 2.20 |
 | Rust p95 reduction vs direct Bun | 59.76% | 62.88% | 63.12% |
