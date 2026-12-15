@@ -169,6 +169,8 @@ def main():
             "npm_launcher": pkg / "bin/neura.js",
             "typescript_entry": pkg / "src/cli.ts",
             "package_manifest": pkg / "package.json",
+            # Both historical and current packed Neura CLI layouts ship this file.
+            "typescript_config": pkg / "tsconfig.json",
             # The split fast path imports this module; historical eager layouts lack it.
             "typescript_help_module": pkg / "src/cli-help.ts",
             "typescript_help_branding": pkg / "src/lib/neura/branding.ts",

@@ -20,7 +20,7 @@ HELP_SHA256 = "63ac9e24f850994f8a652353384aa147e6ea52b7dda455ffd741bff8e9fc29f0"
 
 @unittest.skipUnless(os.name == "posix", "POSIX executable stand-ins")
 class BenchmarkPreflight(unittest.TestCase):
-    def replay(self, *, empty=False, wrong_bun=False, alias=None, alias_pair=("node", "bun"), variant="a", missing_entry=False, mutate=False, help_module=None, mutate_help_module=False, branding=None, mutate_branding=False, record_order=False, round_samples=False, installed=None, change_receipt_input=None):
+    def replay(self, *, empty=False, wrong_bun=False, alias=None, alias_pair=("node", "bun"), variant="a", missing_entry=False, mutate=False, help_module=None, mutate_help_module=False, branding=None, mutate_branding=False, record_order=False, round_samples=False, installed=None, change_receipt_input=None, tsconfig='{"compilerOptions": {}}\n'):
         with tempfile.TemporaryDirectory() as root:
             scratch = Path(root)
             packaged = scratch / "pkg"
@@ -56,6 +56,8 @@ class BenchmarkPreflight(unittest.TestCase):
                     body += f'printf "# changed\\n" >> {shlex.quote(str(target))}\n'
                 if name == "bun" and change_receipt_input == "bun_control_script":
                     body += 'case "$1" in *help-control.ts) printf "// changed\\n" >> "$1";; esac\n'
+                if name == "native" and change_receipt_input == "typescript_config":
+                    body += f'printf " \\n" >> {shlex.quote(str(packaged / "tsconfig.json"))}\n'
                 if name == "native" and mutate_help_module:
                     body += f'printf "# changed\\n" >> {shlex.quote(str(helper))}\n'
                 if name == "native" and mutate_branding:
@@ -74,10 +76,11 @@ class BenchmarkPreflight(unittest.TestCase):
             packaged.mkdir()
             for path, source in {
                 "package.json": '{"version": "0.1.2"}\n',
+                "tsconfig.json": tsconfig,
                 "bin/neura.js": "// same launcher\n",
                 "src/cli.ts": f"// dispatch {variant}\n",
             }.items():
-                if missing_entry and path == "src/cli.ts":
+                if source is None or (missing_entry and path == "src/cli.ts"):
                     continue
                 file = packaged / path
                 file.parent.mkdir(parents=True, exist_ok=True)
@@ -250,6 +253,7 @@ class BenchmarkPreflight(unittest.TestCase):
             inputs = report["measured_input_sha256"]
             self.assertEqual(set(inputs), {"node_executable", "bun_executable", "native_executable",
                                            "npm_launcher", "typescript_entry", "package_manifest",
+                                           "typescript_config",
                                            "benchmark_harness", "help_snapshot", "bun_control_script"})
             self.assertEqual(inputs["package_manifest"],
                              hashlib.sha256(b'{"version": "0.1.2"}\n').hexdigest())
@@ -284,6 +288,27 @@ class BenchmarkPreflight(unittest.TestCase):
         self.assertEqual(result.returncode, 2, result.stderr)
         self.assertEqual(result.stdout, "")
         self.assertIn("benchmark inputs changed: " + key, result.stderr)
+
+    def test_same_help_retains_distinct_typescript_config_digests(self):
+        digests = []
+        for config in ('{"compilerOptions":{"strict":true}}\n', '{"compilerOptions":{"strict":false}}\n'):
+            result = self.replay(tsconfig=config)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            report = json.loads(result.stdout)
+            self.assertEqual(report["help_sha256"], HELP_SHA256)
+            digest = report["measured_input_sha256"].get("typescript_config")
+            self.assertEqual(digest, hashlib.sha256(config.encode()).hexdigest())
+            digests.append(digest)
+        self.assertNotEqual(*digests)
+
+    def test_missing_typescript_config_produces_no_receipt(self):
+        result = self.replay(tsconfig=None, round_samples=True)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("cannot fingerprint benchmark input typescript_config", result.stderr)
+
+    def test_typescript_config_changed_during_sampling_produces_no_receipt(self):
+        self.assert_unreported_input_change("typescript_config")
 
     def test_split_help_module_is_fingerprinted_only_when_present(self):
         for source in ("// split help build a\n", "// split help build b\n"):
