@@ -135,26 +135,27 @@ export function assertRealAiContent(content: string, context = "AI response"): v
 /** Validate collab task poll payload before NeuraCLI prints finalReport. */
 export function validateCollabTaskAiOutput(
   task: CollabTaskAiSnapshot,
-): { ok: true; text: string } | { ok: false; reason: string } {
+): { ok: true; text: string } | { ok: false; kind: "unavailable" | "rejected"; reason: string } {
   if (task.status === "failed") {
-    return { ok: false, reason: task.errorMessage?.trim() || "task failed" }
+    return { ok: false, kind: "rejected", reason: task.errorMessage?.trim() || "task failed" }
   }
 
   const text = extractTaskText(task)
   if (!text) {
-    return { ok: false, reason: `(status=${task.status}, no finalReport yet)` }
+    return { ok: false, kind: "unavailable", reason: `(status=${task.status}, no finalReport yet)` }
   }
 
   if (hasLegacyMockMarkers(text)) {
     return {
       ok: false,
+      kind: "rejected",
       reason:
         "legacy mock placeholder in task output — run bun run clean:next && bun dev and bun run verify:local-ai",
     }
   }
 
   if (looksLikeInfraError(text)) {
-    return { ok: false, reason: "infra error text in task output — fix LiteLLM / connection settings" }
+    return { ok: false, kind: "rejected", reason: "infra error text in task output — fix LiteLLM / connection settings" }
   }
 
   const agentTokens = sumAgentTokens(task.agentOutputs)
@@ -163,6 +164,7 @@ export function validateCollabTaskAiOutput(
   if (text.length < minChars) {
     return {
       ok: false,
+      kind: "rejected",
       reason:
         agentTokens > 0
           ? `output too short (${text.length} chars) — expected real LLM report`

@@ -49,12 +49,13 @@ export async function deskFetch<T>(
     return { ok: false, status: res.status, data: null, error: text || res.statusText }
   }
   if (!res.ok) {
-    const err = (data as { error?: string } | null)?.error ?? text
+    const err = (data as { error?: unknown } | null)?.error ?? text
+    const detail = typeof err === "string" ? err.trim() : `HTTP ${res.status}`
     return {
       ok: false,
       status: res.status,
       data,
-      error: err?.trim() || res.statusText || `HTTP ${res.status}`,
+      error: detail || res.statusText || `HTTP ${res.status}`,
     }
   }
   return { ok: true, status: res.status, data }

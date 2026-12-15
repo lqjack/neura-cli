@@ -14,8 +14,9 @@ import { NEURA } from "@/lib/neura/branding"
 import { printHelp } from "./cli-help"
 import { resolveGatewayUrl } from "@/lib/neura-cli/gateway-tools"
 import {
+  CliInvalidSendResponseError,
   CliTaskTrackingError,
-  formatTaskResult,
+  describeTaskResult,
   resolveNeuraServerUrl,
   runSendMessage,
 } from "@/lib/neura-cli/send-client"
@@ -676,14 +677,25 @@ async function cmdRepo(sub: string | undefined, positional: string[], flags: Par
   process.exit(1)
 }
 
+function sendTimingMs(flags: Parsed["flags"], key: "timeout" | "poll", defaultSeconds: number): number {
+  const value = flags[key]
+  if (value === undefined) return defaultSeconds * 1000
+  const milliseconds = typeof value === "string" && value.trim() ? Number(value) * 1000 : NaN
+  if (!Number.isFinite(milliseconds) || milliseconds < 0) {
+    console.error(`invalid --${key}: expected non-negative finite seconds`)
+    process.exit(1)
+  }
+  return milliseconds
+}
+
 async function cmdSend(message: string, flags: Parsed["flags"]) {
+  const timeoutMs = sendTimingMs(flags, "timeout", 600)
+  const pollMs = sendTimingMs(flags, "poll", 2)
   const serverUrl = resolveNeuraServerUrl(str(flags, "server"))
-  const timeoutMs = num(flags, "timeout", 600) * 1000
-  const pollMs = num(flags, "poll", 2) * 1000
   const json = flag(flags, "json")
   const metricActuals: Record<string, number> = {}
   for (const [k, v] of Object.entries(flags)) {
-    if (k.startsWith("metric-") && typeof v === "string") {
+    if (k.startsWith("metric-") && typeof v === "string" && v.trim()) {
       const name = k.slice("metric-".length)
       const n = Number(v)
       if (name && Number.isFinite(n)) metricActuals[name] = n
@@ -694,7 +706,7 @@ async function cmdSend(message: string, flags: Parsed["flags"]) {
     for (const part of metricFlag.split(",")) {
       const [name, val] = part.split("=").map((s) => s.trim())
       const n = Number(val)
-      if (name && Number.isFinite(n)) metricActuals[name] = n
+      if (name && val && Number.isFinite(n)) metricActuals[name] = n
     }
   }
 
@@ -778,12 +790,12 @@ async function cmdSend(message: string, flags: Parsed["flags"]) {
   if (submit.workflow?.name) {
     console.error(`[send] workflow=${submit.workflow.name} skills=${submit.workflow.skills?.join(",") ?? ""}`)
   }
-  const output = formatTaskResult(result)
-  console.log(output)
-  if (result.status === "failed" || output.startsWith("ERROR:")) process.exit(1)
+  const outcome = describeTaskResult(result)
+  console.log(outcome.text)
   if (result.status === "awaiting_approval" || result.status === "pending_review") {
     console.error(`[send] awaiting approval — open ${submit.deskPath ?? result.deskPath ?? "NeuraDesk /collab"}`)
   }
+  if (outcome.rejected) process.exit(1)
 }
 
 async function cmdServiceRegister(flags: Parsed["flags"]) {
@@ -1046,6 +1058,6 @@ async function main() {
 }
 
 main().catch((e) => {
-  console.error(e instanceof CliTaskTrackingError ? e.message : e)
+  console.error(e instanceof CliTaskTrackingError || e instanceof CliInvalidSendResponseError ? e.message : e)
   process.exit(1)
 })
