@@ -534,7 +534,7 @@ async function cmdConnector(sub: string | undefined, positional: string[], flags
     if (r.data?.connectors?.length) {
       for (const line of formatConnectorLines(r.data.connectors)) console.error(line)
     }
-    const pending = r.data?.connectors?.filter((c) => c.status !== "connected" && c.required) ?? []
+    const pending = r.data?.connectors?.filter((c) => c.status !== "connected" && c.required === true) ?? []
     if (pending.length) {
       console.error(`[connector] required pending: ${pending.map((c) => c.id).join(", ")}`)
       console.error(`[connector] run: neura connector import --plugin ${pluginSlug}`)
@@ -768,7 +768,7 @@ async function cmdSend(message: string, flags: Parsed["flags"]) {
           id: c.id,
           label: c.id,
           status: c.status,
-          required: Boolean(c.required),
+          required: c.required,
         })),
       )) {
         console.error(line)
