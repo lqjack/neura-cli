@@ -136,11 +136,11 @@ export async function ensurePluginRepoWorkspace(
 }
 
 export function formatConnectorLines(
-  connectors: Array<{ id: string; label: string; status: string; required: boolean }>,
+  connectors: Array<{ id: string; label: string; status: string; required?: boolean }>,
 ): string[] {
   return connectors.map((c) => {
     const mark = c.status === "connected" ? "✓" : c.status === "pending" ? "○" : "·"
-    const req = c.required ? "required" : "optional"
+    const req = c.required === true ? "required" : c.required === false ? "optional" : "requirement not reported"
     return `  ${mark} ${c.id} (${c.label}) — ${c.status} [${req}]`
   })
 }
