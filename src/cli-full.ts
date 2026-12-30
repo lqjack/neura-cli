@@ -53,6 +53,7 @@ import {
   bindRepoForCli,
   catalogConnectorHints,
   ensurePluginRepoWorkspace,
+  deliveryRepoConnectionHint,
   formatConnectorLines,
   parseCliRepoSlug,
   resolvePluginWorkspaceForRepo,
@@ -537,7 +538,8 @@ async function cmdConnector(sub: string | undefined, positional: string[], flags
     const pending = r.data?.connectors?.filter((c) => c.status !== "connected" && c.required) ?? []
     if (pending.length) {
       console.error(`[connector] required pending: ${pending.map((c) => c.id).join(", ")}`)
-      console.error(`[connector] run: neura connector import --plugin ${pluginSlug}`)
+      const hint = deliveryRepoConnectionHint(pending)
+      if (hint) console.error(hint)
     }
     return
   }

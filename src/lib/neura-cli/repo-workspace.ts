@@ -183,3 +183,13 @@ export async function bindRepoForCli(
   }
   return { config: saved.data.config, workspace: ws }
 }
+
+/** A pending delivery-repository connection is not repaired by registering MCP servers. */
+export function deliveryRepoConnectionHint(
+  rows: ReadonlyArray<{ id: string; status: string; required?: boolean; envSource?: unknown }>,
+): string | undefined {
+  if (rows.some((row) => row.id === "github" && row.status === "pending" &&
+      row.required === true && row.envSource === "delivery_repo")) {
+    return "[connector] Check the saved GitHub delivery repository connection. MCP import does not configure it."
+  }
+}
