@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { existsSync, readFileSync } from "node:fs"
 import { runInNewContext } from "node:vm"
-import { deliveryRepoConnectionHint, formatConnectorLines } from "./repo-workspace"
+import { deliveryRepoConnectionHint, formatConnectorLines, parseCliRepoSlug } from "./repo-workspace"
 
 const delivery = { id: "github", label: "GitHub", status: "pending", required: true, envSource: "delivery_repo" }
 const optional = { id: "slack", label: "Slack", status: "optional", required: false, envSource: "mcp_oauth" }
@@ -30,22 +30,31 @@ function statusBranch(): string {
   return branch.replace(readerImports[0]!, "")
 }
 
-async function renderStatus(rows: Array<typeof delivery>, json = false) {
-  const data = { ok: true, config: null, connectors: rows }
+async function renderStatus(
+  rows: Array<typeof delivery>,
+  json = false,
+  context: { repoFlag?: string; configuredRepo: string | null; configOverride?: Record<string, unknown> | null } = { repoFlag: "team/repo", configuredRepo: null },
+) {
+  const { repoFlag, configuredRepo } = context
+  const [owner, repo] = configuredRepo?.split("/") ?? []
+  const config = context.configOverride === undefined
+    ? configuredRepo ? { slug: configuredRepo, owner, repo } : null
+    : context.configOverride
+  const data = { ok: true, config, connectors: rows }
   const receipt = { ok: true, data }
   const requests: unknown[] = []
   const errors: string[] = []
   const output: string[] = []
   await runInNewContext("(async () => {\n" + statusBranch() + "\n})()", {
     sub: "status", serverUrl: "https://read.synthetic.invalid",
-    pluginSlug: "software-evol-os-package", repoFlag: "team/repo", json,
+    pluginSlug: "software-evol-os-package", repoFlag, json,
     fetchCliDeliveryRepo: async (opts: unknown) => { requests.push(JSON.parse(JSON.stringify(opts))); return receipt },
-    formatConnectorLines, deliveryRepoConnectionHint,
+    formatConnectorLines, deliveryRepoConnectionHint, parseCliRepoSlug,
     console: { error: (line: string) => errors.push(line), log: (line: string) => output.push(line) },
   })
   expect(requests).toEqual([{
     serverUrl: "https://read.synthetic.invalid", connectors: true,
-    pluginSlug: "software-evol-os-package", repo: "team/repo",
+    pluginSlug: "software-evol-os-package", ...(repoFlag === undefined ? {} : { repo: repoFlag }),
   }])
   return { data, errors, output }
 }
@@ -100,5 +109,58 @@ describe("pending connector advice", () => {
     const { data, errors, output } = await renderStatus([delivery, optional], true)
     expect(errors).toEqual([])
     expect(output).toEqual([JSON.stringify(data, null, 2)])
+  })
+
+  for (const repoFlag of ["team/other", "https://github.com/team/other.git"]) {
+    test("status labels requested connector rows separately from the configured repo: " + repoFlag, async () => {
+      const { errors, output } = await renderStatus([delivery], false, { repoFlag, configuredRepo: "team/saved" })
+      expect(output).toEqual([])
+      expect(errors).toEqual([
+        "[connector] plugin=software-evol-os-package repo=team/other configuredRepo=team/saved",
+        "  ○ github (GitHub) — pending [required]",
+        "[connector] required pending: github",
+        hint,
+      ])
+    })
+  }
+
+  test("status retains the existing header when repo contexts agree or no explicit repo is requested", async () => {
+    for (const repoFlag of ["team/saved", "  ", undefined]) {
+      const { errors } = await renderStatus([delivery], false, { repoFlag, configuredRepo: "team/saved" })
+      expect(errors[0]).toBe("[connector] plugin=software-evol-os-package repo=team/saved")
+    }
+  })
+
+  test("JSON retains differing requested and configured repo context without a text header", async () => {
+    const { data, errors, output } = await renderStatus([delivery], true, {
+      repoFlag: "team/other", configuredRepo: "team/saved",
+    })
+    expect(errors).toEqual([])
+    expect(output).toEqual([JSON.stringify(data, null, 2)])
+  })
+
+  test("unsupported requested repo in an unconfirmed text fixture is unavailable, not guessed", async () => {
+    const { errors } = await renderStatus([delivery], false, { repoFlag: "unsupported", configuredRepo: "team/saved" })
+    expect(errors[0]).toBe("[connector] plugin=software-evol-os-package repo=(unavailable) configuredRepo=team/saved")
+  })
+
+  test("inconsistent configured identity is not displayed as a confirmed repo", async () => {
+    const { errors } = await renderStatus([delivery], false, {
+      repoFlag: "team/other", configuredRepo: null,
+      configOverride: { slug: "team/not-saved", owner: "team", repo: "saved" },
+    })
+    expect(errors[0]).toBe("[connector] plugin=software-evol-os-package repo=team/other configuredRepo=(unavailable)")
+  })
+
+  test("without a requested or configured repo, status displays unavailable", async () => {
+    const { errors } = await renderStatus([delivery], false, { configuredRepo: null })
+    expect(errors[0]).toBe("[connector] plugin=software-evol-os-package repo=(unavailable)")
+  })
+
+  test("without a requested repo, contradictory configured identity is unavailable", async () => {
+    const { errors } = await renderStatus([delivery], false, {
+      configuredRepo: null, configOverride: { slug: "team/not-saved", owner: "team", repo: "saved" },
+    })
+    expect(errors[0]).toBe("[connector] plugin=software-evol-os-package repo=(unavailable)")
   })
 })

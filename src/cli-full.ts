@@ -531,7 +531,20 @@ async function cmdConnector(sub: string | undefined, positional: string[], flags
       console.log(JSON.stringify(r.data, null, 2))
       return
     }
-    console.error(`[connector] plugin=${pluginSlug} repo=${r.data?.config?.slug ?? repoFlag ?? "(saved)"}`)
+    const cfg = r.data?.config
+    const configuredRepo = cfg && typeof cfg.owner === "string" && cfg.owner.trim() &&
+      typeof cfg.repo === "string" && cfg.repo.trim() && cfg.slug === `${cfg.owner}/${cfg.repo}`
+      ? cfg.slug
+      : undefined
+    const requestedInput = repoFlag?.trim()
+    const requestedRepo = requestedInput ? parseCliRepoSlug(requestedInput)?.slug : undefined
+    const connectorRepo = requestedInput ? requestedRepo : configuredRepo
+    const context = requestedInput && configuredRepo && configuredRepo !== connectorRepo
+      ? ` configuredRepo=${configuredRepo}`
+      : requestedInput && cfg != null && !configuredRepo
+        ? " configuredRepo=(unavailable)"
+        : ""
+    console.error(`[connector] plugin=${pluginSlug} repo=${connectorRepo ?? "(unavailable)"}${context}`)
     if (r.data?.connectors?.length) {
       for (const line of formatConnectorLines(r.data.connectors)) console.error(line)
     }
