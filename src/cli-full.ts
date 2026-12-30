@@ -67,6 +67,7 @@ import {
   parseKolPlatforms,
 } from "@/lib/neura-cli/kol-gateway-client"
 import { runCollabTaskAction } from "@/lib/neura-cli/task-client"
+import { parseMetricActuals } from "@/lib/neura-cli/parse-metric-actuals"
 type Parsed = { sub?: string; positional: string[]; flags: Record<string, string | boolean> }
 
 function parseArgs(argv: string[], captureSub = true): Parsed {
@@ -681,22 +682,7 @@ async function cmdSend(message: string, flags: Parsed["flags"]) {
   const timeoutMs = num(flags, "timeout", 600) * 1000
   const pollMs = num(flags, "poll", 2) * 1000
   const json = flag(flags, "json")
-  const metricActuals: Record<string, number> = {}
-  for (const [k, v] of Object.entries(flags)) {
-    if (k.startsWith("metric-") && typeof v === "string") {
-      const name = k.slice("metric-".length)
-      const n = Number(v)
-      if (name && Number.isFinite(n)) metricActuals[name] = n
-    }
-  }
-  const metricFlag = str(flags, "metric")
-  if (metricFlag) {
-    for (const part of metricFlag.split(",")) {
-      const [name, val] = part.split("=").map((s) => s.trim())
-      const n = Number(val)
-      if (name && Number.isFinite(n)) metricActuals[name] = n
-    }
-  }
+  const metricActuals = parseMetricActuals(flags)
 
   const repoSlug = str(flags, "repo") || undefined
   const workspacePlugin = resolveCliWorkspacePluginSlug({
